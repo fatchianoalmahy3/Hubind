@@ -180,7 +180,8 @@ export function DynamicFilterModal<T = any>({
           ) : (
             filterableFields.map((field) => {
               const key = String(field.key);
-              const val = localFilter[key] ?? '';
+              const rawVal = localFilter[key];
+              const val = Array.isArray(rawVal) ? '' : (rawVal ?? '');
               const dynamicRelOpts = field.relationSource ? relationOptionsMap[field.relationSource] : undefined;
               const resolvedOptions =
                 dynamicRelOpts && dynamicRelOpts.length > 0 ? dynamicRelOpts : field.options;

@@ -122,27 +122,23 @@ export const WorkshopSharedInspectionCard: React.FC<WorkshopSharedInspectionCard
 
   if (!isExpanded && isWorkshopComplete) {
     return (
-      <div className="p-3 sm:px-4 sm:py-3 rounded-xl sm:rounded-2xl border border-emerald-200 bg-emerald-50/60 flex items-center justify-between gap-2.5">
-        <div className="min-w-0 space-y-0.5">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-emerald-800">
-            <span className="inline-flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span>Kompetensi &amp; Bengkel Tahap {stageNum} Siap · Berlaku {studentCount} Siswa</span>
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-600 leading-snug">
-            <span className="tabular-nums font-semibold text-slate-800">{filledKompCount}</span>{' '}
-            kompetensi terisi · Kondisi:{' '}
-            <span className="font-semibold text-slate-800">
+      <div className="px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 flex items-center justify-between gap-2">
+        <div className="min-w-0 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <div className="min-w-0">
+            <div className="text-[11px] sm:text-xs font-bold text-emerald-900 truncate">
+              Bengkel &amp; {filledKompCount} Kompetensi Siap
+            </div>
+            <p className="hidden sm:block text-[11px] text-slate-600 truncate">
               Volume {kondisiBengkel.volumePekerjaan} · Relevansi {kondisiBengkel.relevansiPekerjaan} · Nyaman{' '}
-              {kondisiBengkel.kenyamanan} · Layak {kondisiBengkel.kelayakan}
-            </span>
-          </p>
+              {kondisiBengkel.kenyamanan} · Layak {kondisiBengkel.kelayakan} · Berlaku {studentCount} Siswa
+            </p>
+          </div>
         </div>
         <button
           type="button"
           onClick={() => setIsExpanded(true)}
-          className="min-h-[38px] px-3 py-1.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 font-bold text-[11px] inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap"
+          className="min-h-[34px] px-2.5 py-1 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 font-bold text-[11px] inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap"
         >
           <span>{disabled ? 'Lihat' : 'Ubah'}</span>
           <ChevronDown className="w-3.5 h-3.5" />

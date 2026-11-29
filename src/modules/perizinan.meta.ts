@@ -27,6 +27,7 @@ export const PerizinanMetadata: ModuleMetadata<PerizinanPKL> = {
       icon: 'HeartPulse',
       change: 'Izin sakit oleh orang tua',
       variant: 'warning',
+      statFilter: { key: 'statusIzinOrtu', value: 'Sakit di izinkan Orangtua (SO)' },
     },
     {
       title: 'Surat Dokter (SD)',
@@ -35,6 +36,7 @@ export const PerizinanMetadata: ModuleMetadata<PerizinanPKL> = {
       icon: 'FileText',
       change: 'Melampirkan surat dokter',
       variant: 'danger',
+      statFilter: { key: 'statusIzinOrtu', value: 'Surat Dokter (SD)' },
     },
     {
       title: 'Izin & Dispensasi (I / ID)',
@@ -47,6 +49,7 @@ export const PerizinanMetadata: ModuleMetadata<PerizinanPKL> = {
       icon: 'CheckCircle',
       change: 'Izin pribadi & dispensasi resmi',
       variant: 'info',
+      statFilter: { key: 'statusIzinOrtu', value: ['Izin (I)', 'Izin dispensasi (ID)'] },
     },
   ],
   fields: [

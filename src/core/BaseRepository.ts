@@ -6,7 +6,9 @@ import {
   generateNextSequentialId,
 } from './utils/autoIdHelpers';
 import { stripNisSymbols } from './utils/nisHelpers';
+import { validateBeforeDeleteForTable } from './utils/referentialIntegrity';
 import { enrichBatchWithRelations, enrichRecordWithRelations } from './utils/relationJoinHelper';
+import { getDependentSheets } from './types/sheetBlueprint';
 
 export interface MutationOptions {
   silentToast?: boolean;
@@ -68,7 +70,7 @@ export abstract class BaseRepository<T extends { id: string }> {
         const snapshot = client.getCachedSnapshotSync(this.tableName);
         if (activeId && snapshot && Array.isArray(snapshot.data)) {
           const snapshotTs = snapshot.updatedAt || 0;
-          if (this.lastLocalMutationAt > 0 && snapshotTs <= this.lastLocalMutationAt) {
+          if (this.lastLocalMutationAt > 0 && snapshotTs < this.lastLocalMutationAt) {
             return;
           }
           this.memoryData = this.enrichLoadedRows(snapshot.data as T[]);
@@ -86,9 +88,11 @@ export abstract class BaseRepository<T extends { id: string }> {
         [
           'Master_Siswa_XI',
           'Master_Siswa',
+          'Master_Kelas_Walas',
           'Master_Jurusan',
           'Master_DUDI',
           'Master_Guru_Pendamping',
+          'Data_Pengajuan_PKL',
           'data_plotting',
           'Plotting_Pemberangkatan',
         ].includes(t)
@@ -99,7 +103,7 @@ export abstract class BaseRepository<T extends { id: string }> {
       }
     });
 
-    // Invalidate RAM cache when external portals / another tab / Master table writes
+    // Keep SWR memoryData hydrated on cache invalidation (reset lastFetchedAt = 0 for next background refresh)
     client.onSheetCacheInvalidate((sheetName) => {
       if (this.isCommittingSelf) return;
       const matchesThis =
@@ -108,10 +112,12 @@ export abstract class BaseRepository<T extends { id: string }> {
         ((this.tableName === 'Master_Siswa_XI' || this.tableName === 'Master_Siswa') &&
           (sheetName === 'Master_Siswa_XI' || sheetName === 'Master_Siswa'));
       if (matchesThis) {
-        this.isInitialized = false;
         this.lastFetchedAt = 0;
         if (this.memoryData.length > 0) {
           this.memoryData = this.enrichLoadedRows(this.memoryData);
+          this.notifyDataUpdated({ revalidatingOnly: true });
+        } else {
+          this.isInitialized = false;
         }
       }
     });
@@ -148,6 +154,26 @@ export abstract class BaseRepository<T extends { id: string }> {
     }
   }
 
+  private notifyDependentRepositories(): void {
+    const dependentSet = new Set<string>(getDependentSheets(this.tableName));
+    if (dependentSet.size === 0) return;
+
+    for (const dep of BaseRepository.repoInstances) {
+      if (dep === this || dep.tableName === this.tableName) continue;
+      const matchesDep =
+        dependentSet.has(dep.tableName) ||
+        (dep.tableName === 'Master_Siswa' && dependentSet.has('Master_Siswa_XI')) ||
+        (dep.tableName === 'Plotting_Pemberangkatan' && dependentSet.has('data_plotting'));
+      if (!matchesDep) continue;
+
+      dep.lastFetchedAt = 0;
+      if (dep.isInitialized && dep.memoryData.length > 0) {
+        dep.memoryData = dep.enrichLoadedRows(dep.memoryData);
+        dep.notifyDataUpdated({ revalidatingOnly: true });
+      }
+    }
+  }
+
   private getPlacementSnapshotData(): Array<Record<string, any>> | undefined {
     const client = GoogleSheetClient.getInstance();
     return (
@@ -156,28 +182,34 @@ export abstract class BaseRepository<T extends { id: string }> {
     );
   }
 
-  protected enrichOptimisticRecord(record: T): T {
+  private buildEnrichmentMaps() {
     const client = GoogleSheetClient.getInstance();
-    return enrichRecordWithRelations(this.tableName, record as Record<string, any>, {
+    return {
       siswaRows: client.getCachedSnapshotSync('Master_Siswa_XI')?.data,
+      kelasRows: client.getCachedSnapshotSync('Master_Kelas_Walas')?.data,
       jurusanRows: client.getCachedSnapshotSync('Master_Jurusan')?.data,
       dudiRows: client.getCachedSnapshotSync('Master_DUDI')?.data,
       guruRows: client.getCachedSnapshotSync('Master_Guru_Pendamping')?.data,
+      pengajuanRows: client.getCachedSnapshotSync('Data_Pengajuan_PKL')?.data,
       placementRows: this.getPlacementSnapshotData(),
-    }) as T;
+    };
+  }
+
+  protected enrichOptimisticRecord(record: T): T {
+    return enrichRecordWithRelations(
+      this.tableName,
+      record as Record<string, any>,
+      this.buildEnrichmentMaps()
+    ) as T;
   }
 
   protected enrichLoadedRows(rows: T[]): T[] {
     if (!Array.isArray(rows) || rows.length === 0) return [];
-    const client = GoogleSheetClient.getInstance();
-    const maps = {
-      siswaRows: client.getCachedSnapshotSync('Master_Siswa_XI')?.data,
-      jurusanRows: client.getCachedSnapshotSync('Master_Jurusan')?.data,
-      dudiRows: client.getCachedSnapshotSync('Master_DUDI')?.data,
-      guruRows: client.getCachedSnapshotSync('Master_Guru_Pendamping')?.data,
-      placementRows: this.getPlacementSnapshotData(),
-    };
-    return enrichBatchWithRelations(this.tableName, rows as Record<string, any>[], maps) as T[];
+    return enrichBatchWithRelations(
+      this.tableName,
+      rows as Record<string, any>[],
+      this.buildEnrichmentMaps()
+    ) as T[];
   }
 
   public hasHydratedData(): boolean {
@@ -441,12 +473,14 @@ export abstract class BaseRepository<T extends { id: string }> {
       this.lastLocalMutationAt = committedAt;
       await client.saveCachedSnapshot(this.tableName, this.memoryData).catch(() => {});
       this.syncSiblingRepositories();
+      this.notifyDependentRepositories();
     } catch (err) {
       // Rollback optimistic change on failure
       this.memoryData = previousMemory;
       await client.saveCachedSnapshot(this.tableName, previousMemory).catch(() => {});
       this.notifyDataUpdated();
       this.syncSiblingRepositories();
+      this.notifyDependentRepositories();
       throw err;
     } finally {
       this.isCommittingSelf = false;
@@ -509,12 +543,14 @@ export abstract class BaseRepository<T extends { id: string }> {
       this.lastLocalMutationAt = committedAt;
       await client.saveCachedSnapshot(this.tableName, this.memoryData).catch(() => {});
       this.syncSiblingRepositories();
+      this.notifyDependentRepositories();
     } catch (err) {
       // Rollback optimistic change on failure
       this.memoryData = previousMemory;
       await client.saveCachedSnapshot(this.tableName, previousMemory).catch(() => {});
       this.notifyDataUpdated();
       this.syncSiblingRepositories();
+      this.notifyDependentRepositories();
       throw err;
     } finally {
       this.isCommittingSelf = false;
@@ -527,6 +563,8 @@ export abstract class BaseRepository<T extends { id: string }> {
     await this.ensureInitialized();
     const target = this.memoryData.find((r) => r.id === id);
     if (!target) return false;
+
+    validateBeforeDeleteForTable(this.tableName, target as Record<string, any>, new Set([id]));
 
     const { cleanId } = GoogleDriveSheetService.stripSyntheticRowSuffix(id);
     const client = GoogleSheetClient.getInstance();
@@ -557,12 +595,14 @@ export abstract class BaseRepository<T extends { id: string }> {
       this.lastLocalMutationAt = committedAt;
       await client.saveCachedSnapshot(this.tableName, this.memoryData).catch(() => {});
       this.syncSiblingRepositories();
+      this.notifyDependentRepositories();
     } catch (err) {
       // Rollback optimistic change on failure
       this.memoryData = previousMemory;
       await client.saveCachedSnapshot(this.tableName, previousMemory).catch(() => {});
       this.notifyDataUpdated();
       this.syncSiblingRepositories();
+      this.notifyDependentRepositories();
       throw err;
     } finally {
       this.isCommittingSelf = false;
@@ -577,6 +617,10 @@ export abstract class BaseRepository<T extends { id: string }> {
     const matching = this.memoryData.filter((row) => idSet.has(row.id));
     if (matching.length === 0) return 0;
 
+    for (const target of matching) {
+      validateBeforeDeleteForTable(this.tableName, target as Record<string, any>, idSet);
+    }
+
     const client = GoogleSheetClient.getInstance();
     const previousMemory = [...this.memoryData];
     const now = Date.now();
@@ -585,8 +629,8 @@ export abstract class BaseRepository<T extends { id: string }> {
     this.memoryData = this.memoryData.filter((row) => !idSet.has(row.id));
     this.lastFetchedAt = now;
     this.lastLocalMutationAt = now;
-    client.markSheetMutated(this.tableName);
     client.saveCachedSnapshot(this.tableName, this.memoryData).catch(() => {});
+    client.markSheetMutated(this.tableName);
     this.notifyDataUpdated();
 
     this.isCommittingSelf = true;
@@ -608,11 +652,13 @@ export abstract class BaseRepository<T extends { id: string }> {
       this.lastLocalMutationAt = committedAt;
       await client.saveCachedSnapshot(this.tableName, this.memoryData).catch(() => {});
       this.syncSiblingRepositories();
+      this.notifyDependentRepositories();
     } catch (err) {
       this.memoryData = previousMemory;
       await client.saveCachedSnapshot(this.tableName, previousMemory).catch(() => {});
       this.notifyDataUpdated();
       this.syncSiblingRepositories();
+      this.notifyDependentRepositories();
       throw err;
     } finally {
       this.isCommittingSelf = false;
@@ -680,11 +726,13 @@ export abstract class BaseRepository<T extends { id: string }> {
       this.lastLocalMutationAt = committedAt;
       await client.saveCachedSnapshot(this.tableName, this.memoryData).catch(() => {});
       this.syncSiblingRepositories();
+      this.notifyDependentRepositories();
     } catch (err) {
       this.memoryData = previousMemory;
       await client.saveCachedSnapshot(this.tableName, previousMemory).catch(() => {});
       this.notifyDataUpdated();
       this.syncSiblingRepositories();
+      this.notifyDependentRepositories();
       throw err;
     } finally {
       this.isCommittingSelf = false;
@@ -781,6 +829,7 @@ export abstract class BaseRepository<T extends { id: string }> {
       await client.saveCachedSnapshot(this.tableName, this.memoryData).catch(() => {});
       this.notifyDataUpdated();
       this.syncSiblingRepositories();
+      this.notifyDependentRepositories();
     } finally {
       this.isCommittingSelf = false;
     }
@@ -843,6 +892,11 @@ export abstract class BaseRepository<T extends { id: string }> {
           }
           const rowVal = (row as any)[key];
           if (rowVal === undefined || rowVal === null) return false;
+          if (Array.isArray(filterVal)) {
+            if (filterVal.length === 0) return true;
+            const normRow = String(rowVal).toLowerCase();
+            return filterVal.some((v) => normRow === String(v).toLowerCase());
+          }
           return String(rowVal).toLowerCase() === String(filterVal).toLowerCase();
         });
       });

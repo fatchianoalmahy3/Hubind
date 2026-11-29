@@ -8,6 +8,10 @@ import {
   type KondisiBengkelCheck,
   type KondisiBengkelRating,
   type MonitoringStageControl,
+  type PenarikanJurnalStatus,
+  type PenarikanKemitraanRating,
+  type PenarikanMetaData,
+  type PenarikanSertifikatStatus,
   type PerizinanPKL,
 } from '../types/schema';
 import { normalizeToIsoDate } from './dateHelpers';
@@ -50,6 +54,7 @@ export interface StageLogEntry {
   kondisiBengkel: KondisiBengkelCheck;
   ttdSiswa: string;
   catatan: string;
+  penarikanMeta?: PenarikanMetaData;
   tanggal: string;
   status: string;
 }
@@ -425,12 +430,74 @@ export function parseFormat0701FromRow(row: Record<string, any>): ParsedFormat07
   };
 }
 
+function normalizePenarikanKemitraan(raw: unknown): PenarikanKemitraanRating | '' {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (!s) return '';
+  if (s === 'bersedia') return 'Bersedia';
+  if (s === 'evaluasi') return 'Evaluasi';
+  if (s === 'tidak bersedia' || s === 'tidak') return 'Tidak Bersedia';
+  return '';
+}
+
+function normalizePenarikanJurnal(raw: unknown): PenarikanJurnalStatus | '' {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (!s) return '';
+  if (s.includes('sah') || s.includes('sudah')) return 'Sudah Disahkan';
+  if (s.includes('belum')) return 'Belum Lengkap';
+  return '';
+}
+
+function normalizePenarikanSertifikat(raw: unknown): PenarikanSertifikatStatus | '' {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (!s) return '';
+  if (s.includes('terima') || s.includes('sudah')) return 'Sudah Diterima';
+  if (s.includes('proses') || s.includes('sekolah')) return 'Diproses Sekolah';
+  if (s.includes('belum')) return 'Belum Ada';
+  return '';
+}
+
+export function serializePenarikanTag(data: PenarikanMetaData): string {
+  const compact: Record<string, unknown> = {};
+  if (data.serahTerimaConfirmed) compact.st = true;
+  if (data.rekomendasiKemitraan) compact.rk = data.rekomendasiKemitraan;
+  if (data.jurnalStatus) compact.jn = data.jurnalStatus;
+  if (data.sertifikatStatus) compact.sr = data.sertifikatStatus;
+  if (Object.keys(compact).length === 0) return '';
+  return `[PENARIKAN:${encodeURIComponent(JSON.stringify(compact))}]`;
+}
+
+export function parsePenarikanFromRow(row: Record<string, any>): PenarikanMetaData {
+  const result: PenarikanMetaData = {
+    serahTerimaConfirmed: false,
+    rekomendasiKemitraan: '',
+    jurnalStatus: '',
+    sertifikatStatus: '',
+  };
+  const note = String(row.Catatan_Kunjungan ?? row.catatanKunjungan ?? '');
+  const tagMatch = note.match(/\[PENARIKAN:([^\]]+)\]/i);
+  if (tagMatch && tagMatch[1]) {
+    try {
+      const parsed = JSON.parse(decodeURIComponent(tagMatch[1]));
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.st === true) result.serahTerimaConfirmed = true;
+        if (parsed.rk) result.rekomendasiKemitraan = normalizePenarikanKemitraan(parsed.rk);
+        if (parsed.jn) result.jurnalStatus = normalizePenarikanJurnal(parsed.jn);
+        if (parsed.sr) result.sertifikatStatus = normalizePenarikanSertifikat(parsed.sr);
+      }
+    } catch {
+      // ignore malformed tag
+    }
+  }
+  return result;
+}
+
 export function stripStructuredTagsFromNote(noteRaw: any): string {
   return String(noteRaw ?? '')
     .replace(/\[Absensi:[^\]]*\]/gi, '')
     .replace(/\[Nilai PKL:[^\]]*\]/gi, '')
     .replace(/\[Skor:[^\]]*\]/gi, '')
     .replace(/\[F0701:[^\]]*\]/gi, '')
+    .replace(/\[PENARIKAN:[^\]]*\]/gi, '')
     .trim();
 }
 
@@ -676,6 +743,7 @@ export function buildStudentMonitoringSummary(
     if (stageNum >= 1 && stageNum <= 8) {
       const att = parseAttendanceFromRow(row);
       const f0701 = parseFormat0701FromRow(row);
+      const penarikanMeta = stageNum === 8 ? parsePenarikanFromRow(row) : undefined;
       stageLogs[stageNum] = {
         monitoringId,
         stageNum,
@@ -691,6 +759,7 @@ export function buildStudentMonitoringSummary(
         kondisiBengkel: f0701.kondisiBengkel,
         ttdSiswa: f0701.ttdSiswa,
         catatan: stripStructuredTagsFromNote(row.Catatan_Kunjungan ?? row.catatanKunjungan ?? ''),
+        ...(penarikanMeta ? { penarikanMeta } : {}),
         tanggal: normalizeToIsoDate(row.Tanggal_Kunjungan ?? row.tanggalKunjungan ?? '') || String(row.Tanggal_Kunjungan ?? row.tanggalKunjungan ?? ''),
         status,
       };

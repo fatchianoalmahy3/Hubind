@@ -53,6 +53,8 @@ export const MonitoringSaveSuccessModal: React.FC<MonitoringSaveSuccessModalProp
           >
             {receipt.isDeliveryBatch
               ? 'Validasi & Pengantaran Tersimpan di Server!'
+              : receipt.isWithdrawalBatch
+              ? `Penarikan Siswa (${(receipt.savedStudents || []).length} Siswa) Tersimpan!`
               : receipt.isMonitoringBatch
               ? `Monitoring ${receipt.stageLabel} (${(receipt.savedStudents || []).length} Siswa) Tersimpan!`
               : `Monitoring ${receipt.stageLabel} Tersimpan di Server!`}
@@ -104,6 +106,48 @@ export const MonitoringSaveSuccessModal: React.FC<MonitoringSaveSuccessModalProp
                       : 'Pengantaran Terlaksana'}
                   </span>
                 </span>
+              </div>
+            </div>
+          ) : receipt.isWithdrawalBatch ? (
+            <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 space-y-2.5">
+              <div className="flex justify-between items-start gap-2 pb-1.5 border-b border-slate-200/70">
+                <span className="text-slate-500 shrink-0">DUDI</span>
+                <span className="font-bold text-slate-900 text-right leading-snug">
+                  {receipt.dudiName}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2 pb-1.5 border-b border-slate-200/70">
+                <span className="text-slate-500">Tahap</span>
+                <span className="font-bold text-blue-700 text-right">
+                  {receipt.stageLabel} · {(receipt.savedStudents || []).length} Siswa
+                </span>
+              </div>
+              <div className="max-h-44 overflow-y-auto divide-y divide-slate-200/70 rounded-lg bg-white border border-slate-200 px-2.5">
+                {(receipt.savedStudents || []).map((stu, idx) => (
+                  <div key={`${stu.nis}_${idx}`} className="py-2 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">{stu.nama}</div>
+                      <div className="text-[10px] text-slate-500 font-mono tabular-nums">
+                        NIS: {formatNisVisual(stu.nis)}
+                      </div>
+                      <div className="text-[10px] text-slate-600 mt-0.5">
+                        Jurnal: <b>{stu.jurnalStatus || '-'}</b> · Sertifikat:{' '}
+                        <b>{stu.sertifikatStatus || '-'}</b>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      {stu.gradeAvg !== undefined && stu.gradeAvg > 0 && (
+                        <div className="text-[10px] font-bold text-indigo-700 tabular-nums">
+                          Nilai Final: {stu.gradeAvg} ({stu.gradePredikat || 'Tercatat'})
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Status siswa otomatis diperbarui menjadi Selesai PKL</span>
               </div>
             </div>
           ) : receipt.isMonitoringBatch ? (

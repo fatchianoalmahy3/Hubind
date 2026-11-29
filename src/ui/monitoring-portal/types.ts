@@ -2,6 +2,9 @@ import type {
   AktivitasSikapRating,
   BukuLaporanStatus,
   KondisiBengkelCheck,
+  PenarikanJurnalStatus,
+  PenarikanKemitraanRating,
+  PenarikanSertifikatStatus,
 } from '../../core/types/schema';
 import { EMPTY_KONDISI_BENGKEL } from '../../core/utils/monitoringHelpers';
 
@@ -15,6 +18,16 @@ export const DEFAULT_WORKSHOP_DRAFT: WorkshopStageDraft = {
   kondisiBengkel: { ...EMPTY_KONDISI_BENGKEL },
 };
 
+export interface WithdrawalSharedDraft {
+  serahTerimaConfirmed: boolean;
+  rekomendasiKemitraan: PenarikanKemitraanRating | '';
+}
+
+export const DEFAULT_WITHDRAWAL_DRAFT: WithdrawalSharedDraft = {
+  serahTerimaConfirmed: false,
+  rekomendasiKemitraan: '',
+};
+
 export interface StudentStageDraft {
   sakit: number;
   izin: number;
@@ -23,6 +36,8 @@ export interface StudentStageDraft {
   aktivitasDp: AktivitasSikapRating | '';
   aktivitasMt: AktivitasSikapRating | '';
   aktivitasKrt: AktivitasSikapRating | '';
+  jurnalStatus: PenarikanJurnalStatus | '';
+  sertifikatStatus: PenarikanSertifikatStatus | '';
   ttdSiswa: string;
   nilaiPklMuncul: boolean | null;
   nilaiK3lh: number;
@@ -44,6 +59,12 @@ export const DELIVERY_CATATAN_PRESETS: string[] = [
   'Data pimpinan, pembimbing lapangan, dan kontak darurat DUDI terverifikasi.',
 ];
 
+export const PENARIKAN_CATATAN_PRESETS: string[] = [
+  'Siswa ditarik resmi dalam keadaan sehat dan menyelesaikan PKL dengan baik.',
+  'Buku jurnal, daftar nilai akhir, dan berkas DUDI telah disahkan.',
+  'Terima kasih atas bimbingan DUDI; siap melanjutkan kerja sama angkatan berikutnya.',
+];
+
 export interface GradeScoresDraft {
   nilaiK3lh: number;
   nilaiSoftskill: number;
@@ -59,6 +80,8 @@ export const DEFAULT_DRAFT: StudentStageDraft = {
   aktivitasDp: '',
   aktivitasMt: '',
   aktivitasKrt: '',
+  jurnalStatus: '',
+  sertifikatStatus: '',
   ttdSiswa: '',
   nilaiPklMuncul: null,
   nilaiK3lh: 0,
@@ -123,6 +146,8 @@ export interface MonitoringSaveReceipt {
   ttdSigned: boolean;
   isDeliveryBatch?: boolean;
   isMonitoringBatch?: boolean;
+  isWithdrawalBatch?: boolean;
+  statusSelesaiUpdatedCount?: number;
   deliveredStudents?: Array<{ nama: string; nis: string }>;
   savedStudents?: Array<{
     nama: string;
@@ -131,6 +156,8 @@ export interface MonitoringSaveReceipt {
     izin: number;
     alpha: number;
     bukuLaporan: string;
+    jurnalStatus?: string;
+    sertifikatStatus?: string;
     gradeAvg?: number;
     gradePredikat?: string;
   }>;

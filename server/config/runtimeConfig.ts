@@ -23,7 +23,7 @@ export const isServerlessRuntime = Boolean(
 );
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'fatchiano1@gmail.com';
-const CONFIG_CACHE_TTL_MS = 20_000;
+const CONFIG_CACHE_TTL_MS = 60_000;
 
 function loadFirebaseConfig(): FirebaseAppletConfig {
   const candidates = [
@@ -219,7 +219,7 @@ export async function getFirestoreWorkspaceConfig(forceRefresh = false): Promise
       res = await fetchWithRetry(
         url,
         { headers: { Accept: 'application/json' } },
-        { timeoutMs: 10_000, retries: 1, retryOnTimeout: true, baseDelayMs: 250 }
+        { timeoutMs: 18_000, retries: 2, retryOnTimeout: true, baseDelayMs: 300 }
       );
     } catch (err: any) {
       if (cachedWorkspaceConfig) {

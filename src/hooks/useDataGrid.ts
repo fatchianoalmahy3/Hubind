@@ -5,8 +5,24 @@ import { ToastManager } from '../core/ToastManager';
 
 import { GoogleSheetClient } from '../core/GoogleSheetClient';
 
+const PAGE_SIZE_PREF_KEY = 'hubin_pref_page_size';
+
+function readPreferredPageSize(): number {
+  if (typeof window === 'undefined') return 25;
+  try {
+    const raw = Number(window.localStorage.getItem(PAGE_SIZE_PREF_KEY));
+    if ([10, 25, 50, 100].includes(raw)) return raw;
+  } catch {
+    // ignore storage read errors
+  }
+  return 25;
+}
+
 export interface UseDataGridOptions<T> {
   rowPredicate?: (row: T) => boolean;
+  initialFilter?: FilterState;
+  initialSearch?: string;
+  initialQueryNonce?: number;
 }
 
 export function useDataGrid<T extends { id: string }>(
@@ -14,25 +30,41 @@ export function useDataGrid<T extends { id: string }>(
   options?: UseDataGridOptions<T>
 ) {
   const rowPredicate = options?.rowPredicate;
+  const [initialPageSize] = useState<number>(readPreferredPageSize);
 
   const [initialSnapshot] = useState(() => {
     const hydrated = repository.tryHydrateSync();
     if (hydrated || repository.hasHydratedData()) {
-      const res = repository.querySync({}, { column: null, direction: 'asc' }, 1, 10, '');
+      const initFilter = options?.initialFilter || {};
+      const initSearch = options?.initialSearch || '';
+      const res = repository.querySync(initFilter, { column: null, direction: 'asc' }, 1, initialPageSize, initSearch);
       const baseFiltered = res.filteredData || res.data;
       const scopedAll = rowPredicate ? baseFiltered.filter(rowPredicate) : baseFiltered;
+
+      const unfilteredRes = repository.querySync({}, { column: null, direction: 'asc' }, 1, Number.MAX_SAFE_INTEGER, '');
+      const unfilteredBase = unfilteredRes.filteredData || unfilteredRes.data;
+      const unfilteredScoped = rowPredicate ? unfilteredBase.filter(rowPredicate) : unfilteredBase;
+
       return {
-        data: scopedAll.slice(0, 10),
+        data: scopedAll.slice(0, initialPageSize),
         filteredData: scopedAll,
+        unfilteredData: unfilteredScoped,
         total: scopedAll.length,
         hasCache: true,
       };
     }
-    return { data: [] as T[], filteredData: [] as T[], total: 0, hasCache: false };
+    return {
+      data: [] as T[],
+      filteredData: [] as T[],
+      unfilteredData: [] as T[],
+      total: 0,
+      hasCache: false,
+    };
   });
 
   const [data, setData] = useState<T[]>(initialSnapshot.data);
   const [filteredData, setFilteredData] = useState<T[]>(initialSnapshot.filteredData);
+  const [unfilteredData, setUnfilteredData] = useState<T[]>(initialSnapshot.unfilteredData);
   const [total, setTotal] = useState(initialSnapshot.total);
   const [loading, setLoading] = useState(false);
   const [revalidating, setRevalidating] = useState(() => repository.getIsRevalidating());
@@ -40,12 +72,12 @@ export function useDataGrid<T extends { id: string }>(
 
   // Pagination
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSizeState] = useState(initialPageSize);
 
   // Sorting & Filtering
   const [sort, setSort] = useState<SortState>({ column: null, direction: 'asc' });
-  const [filter, setFilter] = useState<FilterState>({});
-  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<FilterState>(() => options?.initialFilter || {});
+  const [search, setSearch] = useState(() => options?.initialSearch || '');
   const deferredSearch = useDeferredValue(search);
 
   // Row Selection (for Bulk Actions)
@@ -78,6 +110,15 @@ export function useDataGrid<T extends { id: string }>(
       const baseFiltered = res.filteredData || res.data;
       const scopedAll = rowPredicate ? baseFiltered.filter(rowPredicate) : baseFiltered;
 
+      const hasFilterOrSearch = Object.keys(p.filter).length > 0 || p.search.trim().length > 0;
+      if (hasFilterOrSearch) {
+        const unfilteredRes = repository.querySync({}, { column: null, direction: 'asc' }, 1, Number.MAX_SAFE_INTEGER, '');
+        const unfilteredBase = unfilteredRes.filteredData || unfilteredRes.data;
+        setUnfilteredData(rowPredicate ? unfilteredBase.filter(rowPredicate) : unfilteredBase);
+      } else {
+        setUnfilteredData(scopedAll);
+      }
+
       const totalScoped = scopedAll.length;
       const maxPage = Math.max(1, Math.ceil(totalScoped / Math.max(1, p.pageSize)));
       const effectivePage = p.page > maxPage ? 1 : p.page;
@@ -101,6 +142,30 @@ export function useDataGrid<T extends { id: string }>(
     },
     [repository, rowPredicate]
   );
+
+  const setPageSize = useCallback((nextSize: number) => {
+    const valid = [10, 25, 50, 100].includes(nextSize) ? nextSize : 25;
+    setPageSizeState(valid);
+    setPage(1);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(PAGE_SIZE_PREF_KEY, String(valid));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }, []);
+
+  const lastNonceRef = useRef<number>(options?.initialQueryNonce || 0);
+  useEffect(() => {
+    const incomingNonce = options?.initialQueryNonce || 0;
+    if (incomingNonce > 0 && incomingNonce !== lastNonceRef.current) {
+      lastNonceRef.current = incomingNonce;
+      setFilter(options?.initialFilter || {});
+      setSearch(options?.initialSearch || '');
+      setPage(1);
+    }
+  }, [options?.initialQueryNonce, options?.initialFilter, options?.initialSearch]);
 
   const fetchData = useCallback(
     async (silent = false) => {
@@ -287,6 +352,7 @@ export function useDataGrid<T extends { id: string }>(
   return {
     data,
     filteredData,
+    unfilteredData,
     total,
     loading,
     revalidating,

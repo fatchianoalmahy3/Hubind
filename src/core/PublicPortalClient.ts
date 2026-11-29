@@ -8,6 +8,7 @@ import {
 import { getTodayWibIsoDate } from './utils/dateHelpers';
 import {
   extractIssuedStageNumber,
+  extractStageNumber,
   getStageValueByNumber,
   isIssuedLetterStatusActive,
 } from './utils/monitoringHelpers';
@@ -510,6 +511,7 @@ export const PublicPortalClient = {
     savedAt?: string;
     savedCount: number;
     gradeSyncedCount?: number;
+    statusSelesaiUpdatedCount?: number;
     dudiContactSynced?: boolean;
     dudiContact?: {
       namaPemimpin: string;
@@ -531,6 +533,8 @@ export const PublicPortalClient = {
       aktivitasDp: string;
       aktivitasMt: string;
       aktivitasKrt: string;
+      jurnalStatus?: string;
+      sertifikatStatus?: string;
       ttdSiswa: string;
       catatan: string;
       status: string;
@@ -550,8 +554,11 @@ export const PublicPortalClient = {
     message: string;
   }> {
     const studentCount = Array.isArray(payload?.students) ? payload.students.length : 1;
+    const isWithdrawalBatch = extractStageNumber(payload?.tahap_monitoring) === 8;
     const toastId = ToastManager.getInstance().show(
-      'Menyimpan Batch Monitoring ke Cloud Server...',
+      isWithdrawalBatch
+        ? 'Menyimpan Penarikan Siswa ke Cloud Server...'
+        : 'Menyimpan Batch Monitoring ke Cloud Server...',
       'pending',
       `Menyimpan ${payload?.tahap_monitoring || 'Monitoring'} untuk ${studentCount} siswa (${payload?.nama_dudi || 'DUDI'})`
     );
@@ -571,8 +578,12 @@ export const PublicPortalClient = {
       const isVerified = Boolean(res?.success) && verifiedFlag !== false;
       if (isVerified) {
         GoogleSheetClient.getInstance().invalidateClientSheetCache('Monitoring_5_Tahap');
-        if ((res.gradeSyncedCount ?? 0) > 0) {
+        if ((res.gradeSyncedCount ?? 0) > 0 || isWithdrawalBatch || (res.statusSelesaiUpdatedCount ?? 0) > 0) {
           GoogleSheetClient.getInstance().invalidateClientSheetCache('data_plotting');
+        }
+        if (isWithdrawalBatch || (res.statusSelesaiUpdatedCount ?? 0) > 0) {
+          GoogleSheetClient.getInstance().invalidateClientSheetCache('Master_Siswa_XI');
+          GoogleSheetClient.getInstance().invalidateClientSheetCache('Master_Siswa');
         }
         if (res.dudiContactSynced) {
           GoogleSheetClient.getInstance().invalidateClientSheetCache('Master_DUDI');
@@ -583,11 +594,14 @@ export const PublicPortalClient = {
           (res.gradeSyncedCount ?? 0) > 0
             ? ` · ${res.gradeSyncedCount} nilai tersinkron`
             : '';
+        const statusSuffix = isWithdrawalBatch ? ' · Status → Selesai PKL' : '';
         ToastManager.getInstance().update(
           toastId,
-          'Batch Monitoring Tersimpan di Server!',
+          isWithdrawalBatch
+            ? 'Penarikan & Status Selesai PKL Tersimpan!'
+            : 'Batch Monitoring Tersimpan di Server!',
           'success',
-          `${payload?.nama_dudi || 'DUDI'} · ${res.savedCount || studentCount} siswa (${payload?.tahap_monitoring || ''})${gradeSuffix}`
+          `${payload?.nama_dudi || 'DUDI'} · ${res.savedCount || studentCount} siswa (${payload?.tahap_monitoring || ''})${gradeSuffix}${statusSuffix}`
         );
       } else {
         const failMsg =

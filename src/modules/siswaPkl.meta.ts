@@ -24,6 +24,7 @@ export const SiswaPklMetadata: ModuleMetadata<PenempatanPKL> = {
       icon: 'Compass',
       change: 'Aktif di industri saat ini',
       variant: 'success',
+      statFilter: { key: 'statusPenempatan', value: 'Sedang Berjalan' },
     },
     {
       title: 'Terjadwal Berangkat',
@@ -31,6 +32,7 @@ export const SiswaPklMetadata: ModuleMetadata<PenempatanPKL> = {
       icon: 'Calendar',
       change: 'Menunggu pengantaran',
       variant: 'warning',
+      statFilter: { key: 'statusPenempatan', value: 'Terjadwal' },
     },
     {
       title: 'Selesai PKL',
@@ -38,6 +40,7 @@ export const SiswaPklMetadata: ModuleMetadata<PenempatanPKL> = {
       icon: 'CheckCircle',
       change: 'Telah ditarik kembali',
       variant: 'info',
+      statFilter: { key: 'statusPenempatan', value: 'Selesai PKL' },
     },
   ],
   fields: [

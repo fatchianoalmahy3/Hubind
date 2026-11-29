@@ -65,6 +65,10 @@ export interface StatCardConfig {
   icon: string;
   change?: string;
   variant?: 'primary' | 'success' | 'warning' | 'danger' | 'info';
+  statFilter?: {
+    key: string;
+    value: string | string[];
+  };
 }
 
 export interface BulkActionConfig<T = any> {

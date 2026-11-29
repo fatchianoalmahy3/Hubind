@@ -22,6 +22,7 @@ export const GuruMetadata: ModuleMetadata<Guru> = {
       icon: 'UserCheck',
       change: 'Monitoring 8 tahap lapangan',
       variant: 'success',
+      statFilter: { key: 'peranUtama', value: 'Guru Pendamping' },
     },
     {
       title: 'Kakomli & Hubin',
@@ -30,6 +31,7 @@ export const GuruMetadata: ModuleMetadata<Guru> = {
       icon: 'ShieldCheck',
       change: 'Verifikator & Pokja',
       variant: 'info',
+      statFilter: { key: 'peranUtama', value: ['Kakomli', 'Hubin'] },
     },
     {
       title: 'Total Bimbingan Aktif',

@@ -136,6 +136,7 @@ export interface UpsertNilaiSertifikatInput {
   alurBisnis: number;
   avgScore: number;
   tglTerbit: string;
+  statusPenempatan?: string;
 }
 
 /**
@@ -180,6 +181,12 @@ export async function upsertNilaiDanSertifikat(input: UpsertNilaiSertifikatInput
       nis: cleanNis || pickField(existingRow, 'NIS', 'nis'),
       ID_DUDI: existingDudiId,
       idDudi: existingDudiId,
+      ...(input.statusPenempatan
+        ? {
+            Status_Penempatan: input.statusPenempatan,
+            statusPenempatan: input.statusPenempatan,
+          }
+        : {}),
       No_Seri_Blangko: pickField(existingRow, 'No_Seri_Blangko', 'noSeriBlangko'),
       noSeriBlangko: pickField(existingRow, 'No_Seri_Blangko', 'noSeriBlangko'),
       Status_Blangko: pickField(existingRow, 'Status_Blangko', 'statusBlangko') || 'Tersedia',
@@ -192,6 +199,7 @@ export async function upsertNilaiDanSertifikat(input: UpsertNilaiSertifikatInput
     return;
   }
 
+  const nextPlacementStatus = input.statusPenempatan || 'Sedang PKL';
   await writeLiveSheetViaGas('data_plotting', 'CREATE', {
     id: idPenempatan,
     ID_Penempatan: idPenempatan,
@@ -202,8 +210,8 @@ export async function upsertNilaiDanSertifikat(input: UpsertNilaiSertifikatInput
     idDudi: resolvedDudiId,
     Nama_DUDI: input.namaDudi || '',
     namaDudi: input.namaDudi || '',
-    Status_Penempatan: 'Sedang PKL',
-    statusPenempatan: 'Sedang PKL',
+    Status_Penempatan: nextPlacementStatus,
+    statusPenempatan: nextPlacementStatus,
     No_Seri_Blangko: '',
     noSeriBlangko: '',
     Status_Blangko: 'Tersedia',
@@ -213,6 +221,150 @@ export async function upsertNilaiDanSertifikat(input: UpsertNilaiSertifikatInput
     Tgl_Terbit: input.tglTerbit,
     tanggalTerbit: input.tglTerbit,
   });
+}
+
+const CLOSED_PLACEMENT_STATUSES = new Set([
+  'dibatalkan',
+  'batal',
+  'pindah dudi',
+  'selesai pkl',
+]);
+
+export async function syncStudentsCompletedPklStatus(params: {
+  nisList: string[];
+  placementIds: string[];
+}): Promise<number> {
+  const targetNisSet = new Set(
+    (params.nisList || [])
+      .map((n) => stripNisSymbols(n) || String(n || '').trim())
+      .filter(Boolean)
+  );
+  const targetPltSet = new Set(
+    (params.placementIds || []).map((id) => String(id || '').trim()).filter(Boolean)
+  );
+  if (targetNisSet.size === 0 && targetPltSet.size === 0) return 0;
+
+  const [plottingRes, siswaPrimaryRes] = await Promise.all([
+    fetchLiveSheetViaGas('data_plotting', true).catch(() => ({ rows: [] as any[] })),
+    fetchLiveSheetViaGas('Master_Siswa_XI', true).catch(() => ({ rows: [] as any[] })),
+  ]);
+
+  let siswaSheetName = 'Master_Siswa_XI';
+  let siswaRows = Array.isArray(siswaPrimaryRes.rows) ? siswaPrimaryRes.rows : [];
+  if (siswaRows.length === 0) {
+    const siswaFallback = await fetchLiveSheetViaGas('Master_Siswa', true).catch(() => ({
+      rows: [] as any[],
+    }));
+    if (Array.isArray(siswaFallback.rows) && siswaFallback.rows.length > 0) {
+      siswaSheetName = 'Master_Siswa';
+      siswaRows = siswaFallback.rows;
+    }
+  }
+
+  const plottingRows = Array.isArray(plottingRes.rows) ? plottingRes.rows : [];
+  const plottingUpdates: any[] = [];
+  const updatedPlacementKeys = new Set<string>();
+  const completedPlacementNis = new Set<string>();
+
+  for (const row of plottingRows) {
+    const rowPlt = pickField(row, 'ID_Penempatan', 'idPenempatan', 'id');
+    const rowNis = stripNisSymbols(pickField(row, 'NIS', 'nis')) || pickField(row, 'NIS', 'nis');
+    const rowStatus = normalizeStr(pickField(row, 'Status_Penempatan', 'statusPenempatan'));
+
+    const isCancelledOrMoved =
+      rowStatus === 'dibatalkan' || rowStatus === 'batal' || rowStatus === 'pindah dudi';
+    if (isCancelledOrMoved) continue;
+
+    const matchedByPlt = Boolean(rowPlt && targetPltSet.has(rowPlt));
+    const matchedByNis = Boolean(rowNis && targetNisSet.has(rowNis));
+    if (!matchedByPlt && !matchedByNis) continue;
+
+    if (rowNis) completedPlacementNis.add(rowNis);
+    if (rowStatus !== 'selesai pkl' && rowPlt) {
+      updatedPlacementKeys.add(rowPlt);
+      plottingUpdates.push({
+        id: rowPlt,
+        ID_Penempatan: rowPlt,
+        idPenempatan: rowPlt,
+        _sheetRowNumber: row._sheetRowNumber,
+        Status_Penempatan: 'Selesai PKL',
+        statusPenempatan: 'Selesai PKL',
+      });
+    }
+  }
+
+  // Only transition Master_Siswa_XI to Selesai PKL if student has NO remaining active non-closed placement
+  const activeOtherPlacementNis = new Set<string>();
+  for (const row of plottingRows) {
+    const rowPlt = pickField(row, 'ID_Penempatan', 'idPenempatan', 'id');
+    if (rowPlt && updatedPlacementKeys.has(rowPlt)) continue;
+    const rowNis = stripNisSymbols(pickField(row, 'NIS', 'nis')) || pickField(row, 'NIS', 'nis');
+    if (!rowNis) continue;
+    const rowStatus = normalizeStr(pickField(row, 'Status_Penempatan', 'statusPenempatan'));
+    if (!CLOSED_PLACEMENT_STATUSES.has(rowStatus)) {
+      activeOtherPlacementNis.add(rowNis);
+    }
+  }
+
+  const siswaUpdates: any[] = [];
+  const transitionedNis = new Set<string>();
+
+  for (const s of siswaRows) {
+    const sId = pickField(s, 'ID', 'id', 'NIS', 'nis');
+    if (!sId) continue;
+    const sNis = stripNisSymbols(pickField(s, 'NIS', 'nis')) || pickField(s, 'NIS', 'nis');
+    if (!sNis || !targetNisSet.has(sNis)) continue;
+    if (activeOtherPlacementNis.has(sNis)) continue;
+
+    const currStatus = normalizeStr(pickField(s, 'Status_PKL', 'statusPKL'));
+    if (currStatus !== 'selesai pkl') {
+      siswaUpdates.push({
+        id: sId,
+        ID: sId,
+        _sheetRowNumber: s._sheetRowNumber,
+        Status_PKL: 'Selesai PKL',
+        statusPKL: 'Selesai PKL',
+      });
+      transitionedNis.add(sNis);
+    }
+  }
+
+  for (const u of plottingUpdates) {
+    const n = targetNisSet.has(u.NIS || '') ? u.NIS : '';
+    if (n) transitionedNis.add(n);
+  }
+  completedPlacementNis.forEach((n) => {
+    if (updatedPlacementKeys.size > 0 && !activeOtherPlacementNis.has(n)) {
+      transitionedNis.add(n);
+    }
+  });
+
+  if (plottingUpdates.length === 1) {
+    await writeLiveSheetViaGas('data_plotting', 'UPDATE', plottingUpdates[0]);
+  } else if (plottingUpdates.length > 1) {
+    await writeLiveSheetViaGas('data_plotting', 'BULK_UPDATE', {
+      ids: plottingUpdates.map((r) => r.id),
+      updatedRows: plottingUpdates,
+    });
+  }
+
+  if (siswaUpdates.length === 1) {
+    await writeLiveSheetViaGas(siswaSheetName, 'UPDATE', siswaUpdates[0]);
+  } else if (siswaUpdates.length > 1) {
+    await writeLiveSheetViaGas(siswaSheetName, 'BULK_UPDATE', {
+      ids: siswaUpdates.map((r) => r.id),
+      updatedRows: siswaUpdates,
+    });
+  }
+
+  const cfg = await getFirestoreWorkspaceConfig().catch(() => null);
+  if (cfg?.spreadsheetId) {
+    invalidateSheetCacheEntry(cfg.spreadsheetId, 'data_plotting');
+    invalidateSheetCacheEntry(cfg.spreadsheetId, 'Master_Siswa_XI');
+    invalidateSheetCacheEntry(cfg.spreadsheetId, 'Master_Siswa');
+  }
+
+  return Math.max(transitionedNis.size, siswaUpdates.length, plottingUpdates.length);
 }
 
 export interface IssuedLetterTargetInput {

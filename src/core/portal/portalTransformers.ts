@@ -431,6 +431,8 @@ export function buildDudiStudentsWithSummary(params: {
         kelas: pickField(masterSiswa || {}, 'Kelas', 'kelas') || '-',
         jurusan: pickField(masterSiswa || {}, 'ID_Jurusan', 'jurusan', 'Jurusan') || '-',
         dudi_name: dudiNama || pickField(p, 'Nama_DUDI', 'namaDudi'),
+        statusPenempatan: pickField(p, 'Status_Penempatan', 'statusPenempatan') || '',
+        statusPKL: pickField(masterSiswa || {}, 'Status_PKL', 'statusPKL') || '',
       });
     }
   }
@@ -467,6 +469,8 @@ export function buildDudiStudentsWithSummary(params: {
           pickField(reqRow, 'Jurusan', 'jurusan') ||
           '-',
         dudi_name: dudiNama || pickField(reqRow, 'DUDI_Tujuan', 'dudiTujuan'),
+        statusPenempatan: '',
+        statusPKL: pickField(masterSiswa || {}, 'Status_PKL', 'statusPKL') || '',
       });
     }
   }

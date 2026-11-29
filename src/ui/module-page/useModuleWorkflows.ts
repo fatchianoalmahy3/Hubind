@@ -38,6 +38,10 @@ interface UseModuleWorkflowsParams<T extends { id: string }> {
     allStudents?: any[],
     sourceModuleId?: string
   ) => void;
+  onNavigateModuleWithFilter?: (
+    targetModuleId: string,
+    opts?: { filter?: Record<string, any>; search?: string }
+  ) => void;
 }
 
 export function useModuleWorkflows<T extends { id: string }>({
@@ -48,6 +52,7 @@ export function useModuleWorkflows<T extends { id: string }>({
   refresh,
   setConfirmModal,
   onOpenDocsForStudent,
+  onNavigateModuleWithFilter,
 }: UseModuleWorkflowsParams<T>) {
   const isSuperAdmin = userRole === 'SuperAdmin';
 
@@ -226,6 +231,34 @@ export function useModuleWorkflows<T extends { id: string }>({
         if (onOpenDocsForStudent) {
           const selected = filteredData.filter((d) => selectedIds.includes(d.id));
           onOpenDocsForStudent(item, selected, filteredData, moduleId);
+        }
+        return;
+
+      case 'drill_siswa':
+        if (onNavigateModuleWithFilter) {
+          if (moduleId === 'jurusan' && item.nama) {
+            onNavigateModuleWithFilter('siswa', { filter: { jurusan: String(item.nama).trim() } });
+          } else if (moduleId === 'kelas' && item.namaKelas) {
+            onNavigateModuleWithFilter('siswa', { filter: { kelas: String(item.namaKelas).trim() } });
+          }
+        }
+        return;
+
+      case 'drill_kelas':
+        if (onNavigateModuleWithFilter && item.nama) {
+          onNavigateModuleWithFilter('kelas', { filter: { jurusan: String(item.nama).trim() } });
+        }
+        return;
+
+      case 'drill_siswa_pkl':
+        if (onNavigateModuleWithFilter && item.namaDudi) {
+          onNavigateModuleWithFilter('siswa_pkl', { search: String(item.namaDudi).trim() });
+        }
+        return;
+
+      case 'drill_bimbingan':
+        if (onNavigateModuleWithFilter && item.nama) {
+          onNavigateModuleWithFilter('siswa_pkl', { search: String(item.nama).trim() });
         }
         return;
     }

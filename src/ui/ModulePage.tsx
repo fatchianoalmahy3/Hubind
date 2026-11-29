@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { AdminSessionUser } from '../core/auth/LocalAccountAuthService';
-import { ModuleMetadata } from '../core/types/metadata';
+import { FilterState, ModuleMetadata, StatCardConfig } from '../core/types/metadata';
 import { BaseRepository } from '../core/BaseRepository';
 import { useDataGrid } from '../hooks/useDataGrid';
+import { DataAuditMode, useDataAudit } from '../hooks/useDataAudit';
 import { Guru, Jurusan, Siswa, UserRole } from '../core/types/schema';
 import {
   getModuleEntry,
@@ -28,7 +29,7 @@ import { ToastManager } from '../core/ToastManager';
 import { generateJurusanCode, resolveJurusanDisplayName } from '../core/utils/autoIdHelpers';
 import { normalizeRelationText } from '../core/utils/relationHelpers';
 import { StatCards } from './StatCards';
-import { Toolbar } from './Toolbar';
+import { Toolbar, ToolbarQuickFilter } from './Toolbar';
 import { DynamicDataGrid } from './DynamicDataGrid';
 import { DynamicFormModal } from './DynamicFormModal';
 import { DynamicFilterModal } from './DynamicFilterModal';
@@ -44,6 +45,7 @@ import { AppleConfirmModal } from './AppleConfirmModal';
 import { MonitoringRecapModal } from './MonitoringRecapModal';
 import { MonitoringStageControlModal } from './MonitoringStageControlModal';
 import { BulkPlottingModal } from './module-page/BulkPlottingModal';
+import { DataAuditModal } from './module-page/DataAuditModal';
 import { ModuleActionModal } from './module-page/ModuleActionModal';
 import { PerizinanWaModal } from './module-page/PerizinanWaModal';
 import {
@@ -59,11 +61,31 @@ import {
 } from './module-page/moduleWorkflowRegistry';
 import { useModuleWorkflows } from './module-page/useModuleWorkflows';
 
+const VIEW_MODE_PREF_KEY = 'hubin_pref_view_mode';
+
+function resolveInitialViewMode(): 'table' | 'card' {
+  if (typeof window === 'undefined') return 'table';
+  try {
+    const saved = window.localStorage.getItem(VIEW_MODE_PREF_KEY);
+    if (saved === 'table' || saved === 'card') return saved;
+    return window.innerWidth >= 768 ? 'table' : 'card';
+  } catch {
+    return 'table';
+  }
+}
+
 interface ModulePageProps<T extends { id: string }> {
   metadata: ModuleMetadata<T>;
   repository: BaseRepository<T>;
   userRole: UserRole;
   currentUser?: AdminSessionUser | null;
+  initialFilter?: FilterState;
+  initialSearch?: string;
+  initialQueryNonce?: number;
+  onNavigateModuleWithFilter?: (
+    targetModuleId: string,
+    opts?: { filter?: FilterState; search?: string }
+  ) => void;
   onOpenDocsForStudent?: (
     studentData: any,
     selectedStudents?: any[],
@@ -81,6 +103,10 @@ export function ModulePage<T extends { id: string }>({
   repository,
   userRole,
   currentUser = null,
+  initialFilter,
+  initialSearch,
+  initialQueryNonce,
+  onNavigateModuleWithFilter,
   onOpenDocsForStudent,
   onOpenSimulator,
   onOpenGas,
@@ -199,6 +225,7 @@ export function ModulePage<T extends { id: string }>({
   const {
     data,
     filteredData,
+    unfilteredData,
     total,
     loading,
     revalidating,
@@ -219,10 +246,16 @@ export function ModulePage<T extends { id: string }>({
     toggleSelectAll,
     deleteRow,
     bulkDeleteRows,
+    bulkUpdateRows,
     syncWithSpreadsheet,
     syncing,
     refresh,
-  } = useDataGrid<T>(repository, { rowPredicate: kakomliRowPredicate });
+  } = useDataGrid<T>(repository, {
+    rowPredicate: kakomliRowPredicate,
+    initialFilter,
+    initialSearch,
+    initialQueryNonce,
+  });
 
   // Modal & View states
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -230,7 +263,18 @@ export function ModulePage<T extends { id: string }>({
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const [viewMode, setViewMode] = useState<'table' | 'card'>('card');
+  const [viewMode, setViewModeState] = useState<'table' | 'card'>(resolveInitialViewMode);
+
+  const handleViewModeChange = (mode: 'table' | 'card') => {
+    setViewModeState(mode);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(VIEW_MODE_PREF_KEY, mode);
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  };
 
   const [confirmModal, setConfirmModal] = useState<ModuleConfirmConfig>({
     isOpen: false,
@@ -286,6 +330,15 @@ export function ModulePage<T extends { id: string }>({
     refresh,
     setConfirmModal,
     onOpenDocsForStudent,
+    onNavigateModuleWithFilter,
+  });
+
+  const supportsAuditSync =
+    !isReadOnlyModule &&
+    (metadata.id === 'siswa_pkl' || metadata.id === 'siswa' || metadata.id === 'dudi');
+
+  const dataAudit = useDataAudit(async () => {
+    await refresh();
   });
 
   const hydrateExistingRowsInstant = () => {
@@ -313,6 +366,45 @@ export function ModulePage<T extends { id: string }>({
     setEditingRow(row);
   };
 
+  const ensureKelasExistsForStudent = async (studentRow: Record<string, any>) => {
+    if (metadata.id !== 'siswa') return;
+    const rawKelas = String(studentRow?.kelas || '').trim();
+    if (!rawKelas || rawKelas === '-') return;
+    try {
+      const kelasSvc = KelasService.getInstance();
+      const existingKelasList = await kelasSvc.getAll().catch(() => []);
+      const normKelas = normalizeRelationText(rawKelas);
+      if (!normKelas) return;
+      const matched = existingKelasList.find(
+        (k) => normalizeRelationText(k.namaKelas) === normKelas
+      );
+      if (matched) return;
+
+      const tingkatMatch = rawKelas.match(/^(XII|XI|X)\b/i);
+      const tingkat = tingkatMatch ? tingkatMatch[1].toUpperCase() : 'XI';
+      const code =
+        String(studentRow.idJurusan || '').trim() ||
+        generateJurusanCode(String(studentRow.jurusan || rawKelas));
+      const jurusanName =
+        String(studentRow.jurusan || '').trim() || resolveJurusanDisplayName(code || rawKelas);
+
+      await kelasSvc.create(
+        {
+          namaKelas: rawKelas,
+          tingkat,
+          idJurusan: code,
+          jurusan: jurusanName,
+          waliKelas: '-',
+          kontakWalas: '-',
+          jumlahSiswa: 0,
+        },
+        { silentToast: true }
+      );
+    } catch {
+      // Non-fatal fallback
+    }
+  };
+
   const handleCreateSubmit = async (values: T) => {
     const { nextValues, shouldSyncSertifikatGrades } = applyModulePreSubmitTransforms(
       metadata.id,
@@ -334,12 +426,23 @@ export function ModulePage<T extends { id: string }>({
         throw err;
       }
     }
+    if (metadata.id === 'siswa') {
+      await ensureKelasExistsForStudent(nextValues);
+    }
     const created = await repository.create(nextValues);
     setPage(1);
+    const nextName = String(
+      (created as any)?.nama ||
+        (created as any)?.namaDudi ||
+        (created as any)?.namaKelas ||
+        ''
+    ).trim();
     void RelationSyncService.getInstance()
       .syncAfterMutation(metadata.id, 'create', {
         mutatedId: created?.id,
-        nextName: String((created as any)?.nama || (created as any)?.namaDudi || '').trim() || undefined,
+        nextName: nextName || undefined,
+        nextNis: (created as any)?.nis ? String((created as any).nis) : undefined,
+        nextCode: (created as any)?.kode ? String((created as any).kode) : undefined,
       })
       .catch(() => {});
   };
@@ -348,7 +451,9 @@ export function ModulePage<T extends { id: string }>({
     if (!editingRow) return;
     const prevRow = editingRow as any;
     const targetId = editingRow.id;
-    const previousName = String(prevRow?.nama || prevRow?.namaDudi || '').trim();
+    const previousName = String(
+      prevRow?.nama || prevRow?.namaDudi || prevRow?.namaKelas || ''
+    ).trim();
     const { nextValues, shouldSyncSertifikatGrades } = applyModulePreSubmitTransforms(
       metadata.id,
       values,
@@ -371,20 +476,31 @@ export function ModulePage<T extends { id: string }>({
         throw err;
       }
     }
+    if (metadata.id === 'siswa') {
+      await ensureKelasExistsForStudent(nextValues);
+    }
     const updated = await repository.update(targetId, nextValues);
     setEditingRow(null);
     const nextName = String(
       (updated as any)?.nama ||
         (updated as any)?.namaDudi ||
+        (updated as any)?.namaKelas ||
         (nextValues as any)?.nama ||
         (nextValues as any)?.namaDudi ||
+        (nextValues as any)?.namaKelas ||
         ''
     ).trim();
+    const nextNisRaw = (updated as any)?.nis ?? (nextValues as any)?.nis;
+    const nextCodeRaw = (updated as any)?.kode ?? (nextValues as any)?.kode;
     void RelationSyncService.getInstance()
       .syncAfterMutation(metadata.id, 'update', {
         mutatedId: targetId,
         previousName: previousName || undefined,
         nextName: nextName || undefined,
+        previousNis: prevRow?.nis ? String(prevRow.nis) : undefined,
+        nextNis: nextNisRaw ? String(nextNisRaw) : undefined,
+        previousCode: prevRow?.kode ? String(prevRow.kode) : undefined,
+        nextCode: nextCodeRaw ? String(nextCodeRaw) : undefined,
       })
       .catch(() => {});
   };
@@ -558,8 +674,82 @@ export function ModulePage<T extends { id: string }>({
 
   const activeFilterCount = Object.keys(filter).length;
 
+  const quickFilters = useMemo<ToolbarQuickFilter[]>(() => {
+    const filterable = metadata.fields.filter((f) => f.isFilterable).slice(0, 3);
+    return filterable
+      .map((field) => {
+        const key = String(field.key);
+        const optionMap = new Map<string, { label: string; value: string }>();
+
+        if (field.options && field.options.length > 0) {
+          for (const opt of field.options) {
+            const valStr = String(opt.value).trim();
+            if (valStr && !optionMap.has(valStr.toLowerCase())) {
+              optionMap.set(valStr.toLowerCase(), { label: opt.label, value: valStr });
+            }
+          }
+        }
+
+        for (const row of unfilteredData) {
+          const raw = String((row as any)?.[key] ?? '').trim();
+          if (!raw || raw === '-') continue;
+          const lower = raw.toLowerCase();
+          if (!optionMap.has(lower)) {
+            optionMap.set(lower, { label: raw, value: raw });
+          }
+        }
+
+        const options = Array.from(optionMap.values());
+        if (!field.options || field.options.length === 0) {
+          options.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+        }
+
+        const rawFilterVal = filter[key];
+        const value = Array.isArray(rawFilterVal) ? '' : String(rawFilterVal ?? '');
+
+        return {
+          key,
+          label: field.label,
+          value,
+          options,
+        };
+      })
+      .filter((qf) => qf.options.length > 0);
+  }, [metadata.fields, unfilteredData, filter]);
+
+  const handleQuickFilterChange = (key: string, value: string) => {
+    const nextFilter = { ...filter };
+    if (!value || value === 'ALL') {
+      delete nextFilter[key];
+    } else {
+      nextFilter[key] = value;
+    }
+    handleFilterChange(nextFilter);
+  };
+
+  const handleStatCardClick = (card: StatCardConfig) => {
+    if (!card.statFilter) return;
+    const { key, value } = card.statFilter;
+    const current = filter[key];
+    const isSame = Array.isArray(value)
+      ? Array.isArray(current) &&
+        current.length === value.length &&
+        value.every((v, i) => String(current[i]).toLowerCase() === String(v).toLowerCase())
+      : !Array.isArray(current) &&
+        current !== undefined &&
+        String(current).toLowerCase() === String(value).toLowerCase();
+
+    const nextFilter = { ...filter };
+    if (isSame) {
+      delete nextFilter[key];
+    } else {
+      nextFilter[key] = value;
+    }
+    handleFilterChange(nextFilter);
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-20 sm:pb-4">
       {/* Clean Editorial Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 border-b border-slate-200">
         <div className="min-w-0">
@@ -625,11 +815,13 @@ export function ModulePage<T extends { id: string }>({
         </div>
       )}
 
-      {/* 1. Top 4 Statistic Cards (full filtered dataset) */}
+      {/* 1. Top 4 Statistic Cards (full unfiltered role-scoped dataset so clicking cards retains live totals) */}
       <StatCards
         configs={metadata.statCards}
-        data={filteredData}
-        loading={loading && filteredData.length === 0}
+        data={unfilteredData}
+        loading={loading && unfilteredData.length === 0}
+        activeFilter={filter}
+        onCardClick={handleStatCardClick}
       />
 
       {/* 2. Middle Toolbar */}
@@ -647,6 +839,10 @@ export function ModulePage<T extends { id: string }>({
         })()}
         activeFilterCount={activeFilterCount}
         onOpenFilterModal={() => setIsFilterModalOpen(true)}
+        quickFilters={quickFilters}
+        onQuickFilterChange={handleQuickFilterChange}
+        onResetAllFilters={resetFilter}
+        hasActiveSearchOrFilter={activeFilterCount > 0 || search.trim() !== ''}
         selectedCount={selectedIds.length}
         onOpenBulkModal={() => setIsBulkModalOpen(true)}
         onSyncSpreadsheet={() => syncWithSpreadsheet(metadata.tableName)}
@@ -666,6 +862,11 @@ export function ModulePage<T extends { id: string }>({
         onOpenSimulatorModal={isSuperAdmin ? onOpenSimulator : undefined}
         onOpenGasModal={isSuperAdmin ? onOpenGas : undefined}
         onSyncRelations={supportsRelationSync ? handleSyncRelations : undefined}
+        onOpenAuditSync={
+          supportsAuditSync ? () => dataAudit.runAudit(metadata.id as DataAuditMode) : undefined
+        }
+        auditSyncLabel={metadata.id === 'siswa_pkl' ? 'Sinkronisasi' : 'Cek Duplikat'}
+        auditSyncLoading={dataAudit.loading && dataAudit.mode === metadata.id}
         onOpenMonitoringRecap={
           supportsMonitoringRecap ? () => setIsMonitoringRecapOpen(true) : undefined
         }
@@ -682,7 +883,7 @@ export function ModulePage<T extends { id: string }>({
         canAdd={!isReadOnlyModule}
         readOnly={isReadOnlyModule}
         viewMode={viewMode}
-        onViewModeChange={setViewMode}
+        onViewModeChange={handleViewModeChange}
       />
 
       {/* 3. Dynamic Data Grid */}
@@ -707,7 +908,7 @@ export function ModulePage<T extends { id: string }>({
         customRowActions={customRowActions}
         readOnly={isReadOnlyModule}
         viewMode={viewMode}
-        onViewModeChange={setViewMode}
+        onViewModeChange={handleViewModeChange}
       />
 
       {/* Confirmation Modal */}
@@ -723,7 +924,9 @@ export function ModulePage<T extends { id: string }>({
             setConfirmModal((prev) => ({ ...prev, isOpen: false }));
           } catch (err: any) {
             ToastManager.getInstance().show(
-              'Gagal Menyimpan ke Cloud Server',
+              confirmModal.variant === 'danger'
+                ? 'Gagal Menghapus Data'
+                : 'Gagal Menyimpan ke Cloud Server',
               'error',
               err?.message || 'Periksa koneksi Cloud Server dan coba beberapa saat lagi.'
             );
@@ -739,21 +942,23 @@ export function ModulePage<T extends { id: string }>({
         confirmText={confirmModal.confirmText}
       />
 
-      {/* Create Modal */}
-      <DynamicFormModal
-        isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
-        title={`Tambah Data ${metadata.title}`}
-        fields={metadata.fields}
-        moduleMetadata={metadata}
-        existingRows={allExistingRows.length > 0 ? allExistingRows : data}
-        moduleId={metadata.id}
-        tableName={metadata.tableName}
-        onSubmit={handleCreateSubmit}
-        onOpenImageCropper={(current, onDone) =>
-          setCropperState({ isOpen: true, currentImage: current, onDone })
-        }
-      />
+      {/* Create Modal (conditionally mounted for clean fast initial render) */}
+      {isAddModalOpen && (
+        <DynamicFormModal
+          isOpen={true}
+          onClose={() => setIsAddModalOpen(false)}
+          title={`Tambah Data ${metadata.title}`}
+          fields={metadata.fields}
+          moduleMetadata={metadata}
+          existingRows={allExistingRows.length > 0 ? allExistingRows : data}
+          moduleId={metadata.id}
+          tableName={metadata.tableName}
+          onSubmit={handleCreateSubmit}
+          onOpenImageCropper={(current, onDone) =>
+            setCropperState({ isOpen: true, currentImage: current, onDone })
+          }
+        />
+      )}
 
       {/* Edit Modal */}
       {editingRow && (
@@ -801,12 +1006,86 @@ export function ModulePage<T extends { id: string }>({
                   variant: 'danger',
                   confirmText: 'Ya, Hapus Terpilih',
                   onConfirm: async () => {
-                    await bulkDeleteRows();
+                    const deletedCount = await bulkDeleteRows();
+                    if (deletedCount > 0) {
+                      void RelationSyncService.getInstance()
+                        .syncAfterMutation(metadata.id, 'delete')
+                        .catch(() => {});
+                    }
                   },
                 });
               }
         }
         onBulkApprove={handleBulkApprove}
+        onBulkAssignTeacher={
+          !isReadOnlyModule && (metadata.id === 'dudi' || metadata.id === 'siswa_pkl')
+            ? async (teacherName: string) => {
+                const count = selectedIds.length;
+                const allGurus = await GuruService.getInstance().getAll().catch(() => [] as Guru[]);
+                const matchedGuru = allGurus.find(
+                  (g) => normalizeRelationText(g.nama) === normalizeRelationText(teacherName)
+                );
+                const patch: Record<string, any> = {
+                  guruPendamping: matchedGuru?.nama || teacherName,
+                };
+                if (matchedGuru?.id) {
+                  patch.idGuruPendamping = matchedGuru.id;
+                }
+                const updated = await bulkUpdateRows(patch as any);
+                if (updated > 0) {
+                  void RelationSyncService.getInstance()
+                    .syncAfterMutation(metadata.id, 'update')
+                    .catch(() => {});
+                  ToastManager.getInstance().show(
+                    'Guru Pendamping Diperbarui Massal',
+                    'success',
+                    `${updated || count} data ditugaskan ke ${patch.guruPendamping}.`
+                  );
+                }
+              }
+            : undefined
+        }
+        onBulkUpdateSiswaKelas={
+          !isReadOnlyModule && metadata.id === 'siswa'
+            ? async (kelasName: string, jurusanName?: string) => {
+                const patch: Record<string, any> = { kelas: kelasName };
+                if (jurusanName) {
+                  patch.jurusan = jurusanName;
+                  const code = generateJurusanCode(jurusanName);
+                  if (code) patch.idJurusan = code;
+                }
+                await ensureKelasExistsForStudent(patch);
+                const updated = await bulkUpdateRows(patch as any);
+                if (updated > 0) {
+                  void RelationSyncService.getInstance()
+                    .syncAfterMutation('siswa', 'update')
+                    .catch(() => {});
+                  ToastManager.getInstance().show(
+                    'Kelas Siswa Diperbarui Massal',
+                    'success',
+                    `${updated} siswa dipindahkan ke kelas ${kelasName}.`
+                  );
+                }
+              }
+            : undefined
+        }
+        onBulkUpdatePlacementStatus={
+          !isReadOnlyModule && metadata.id === 'siswa_pkl'
+            ? async (statusPenempatan: string) => {
+                const updated = await bulkUpdateRows({ statusPenempatan } as any);
+                if (updated > 0) {
+                  void RelationSyncService.getInstance()
+                    .syncAfterMutation('siswa_pkl', 'update')
+                    .catch(() => {});
+                  ToastManager.getInstance().show(
+                    'Status PKL Diperbarui Massal',
+                    'success',
+                    `${updated} penempatan diubah menjadi "${statusPenempatan}".`
+                  );
+                }
+              }
+            : undefined
+        }
         onBulkPrint={
           onOpenDocsForStudent && selectedIds.length > 0
             ? () => {
@@ -979,6 +1258,66 @@ export function ModulePage<T extends { id: string }>({
             await refresh();
           }}
         />
+      )}
+
+      {supportsAuditSync && (
+        <DataAuditModal
+          isOpen={dataAudit.isOpen}
+          onClose={() => !dataAudit.executing && dataAudit.setIsOpen(false)}
+          mode={dataAudit.mode}
+          loading={dataAudit.loading}
+          executing={dataAudit.executing}
+          error={dataAudit.error}
+          placementReport={dataAudit.placementReport}
+          siswaReport={dataAudit.siswaReport}
+          dudiReport={dataAudit.dudiReport}
+          selectedOrphanIds={dataAudit.selectedOrphanIds}
+          onChangeOrphanIds={dataAudit.setSelectedOrphanIds}
+          selectedDupPlacementIds={dataAudit.selectedDupPlacementIds}
+          onChangeDupPlacementIds={dataAudit.setSelectedDupPlacementIds}
+          statusOverrides={dataAudit.statusOverrides}
+          onChangeStatusOverride={(rowId, status) =>
+            dataAudit.setStatusOverrides((prev) => ({ ...prev, [rowId]: status }))
+          }
+          selectedLinkableIds={dataAudit.selectedLinkableIds}
+          onChangeLinkableIds={dataAudit.setSelectedLinkableIds}
+          siswaKeepByGroup={dataAudit.siswaKeepByGroup}
+          onSelectSiswaKeep={(groupKey, keepId, allIds) => {
+            dataAudit.setSiswaKeepByGroup((prev) => ({ ...prev, [groupKey]: keepId }));
+            dataAudit.setSelectedSiswaDeleteIds((prev) => {
+              const outside = prev.filter((id) => !allIds.includes(id));
+              return [...outside, ...allIds.filter((id) => id !== keepId)];
+            });
+          }}
+          selectedSiswaDeleteIds={dataAudit.selectedSiswaDeleteIds}
+          onChangeSiswaDeleteIds={dataAudit.setSelectedSiswaDeleteIds}
+          dudiKeepByGroup={dataAudit.dudiKeepByGroup}
+          onSelectDudiKeep={(groupKey, keepId) =>
+            dataAudit.setDudiKeepByGroup((prev) => ({ ...prev, [groupKey]: keepId }))
+          }
+          selectedDudiGroupKeys={dataAudit.selectedDudiGroupKeys}
+          onChangeSelectedDudiGroupKeys={dataAudit.setSelectedDudiGroupKeys}
+          onRescan={() => dataAudit.runAudit(dataAudit.mode)}
+          onDeleteOrphans={dataAudit.handleDeleteOrphanPlacements}
+          onDeleteDupPlacements={dataAudit.handleDeleteDuplicatePlacements}
+          onNormalizeStatuses={dataAudit.handleNormalizePlacementStatuses}
+          onApplyLinkable={dataAudit.handleApplyLinkablePatches}
+          onDeleteSiswaDuplicates={dataAudit.handleDeleteSiswaDuplicates}
+          onMergeDudiDuplicates={dataAudit.handleMergeDudiDuplicates}
+        />
+      )}
+
+      {/* Ergonomic Smartphone Floating Action Button (+ Melayang) */}
+      {!isReadOnlyModule && (
+        <button
+          type="button"
+          onClick={handleOpenAddModal}
+          className="sm:hidden fixed bottom-5 right-4 z-30 w-13 h-13 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white shadow-lg shadow-blue-600/30 flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+          title={`Tambah Data ${metadata.title}`}
+          aria-label={`Tambah Data ${metadata.title}`}
+        >
+          <Plus className="w-6 h-6 stroke-[2.25]" />
+        </button>
       )}
     </div>
   );

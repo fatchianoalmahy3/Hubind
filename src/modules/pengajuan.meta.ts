@@ -23,6 +23,7 @@ export const PengajuanMetadata: ModuleMetadata<Pengajuan> = {
       icon: 'CheckCircle',
       change: 'Siap dijadwalkan Hubin',
       variant: 'success',
+      statFilter: { key: 'statusKakomli', value: 'Disetujui' },
     },
     {
       title: 'Menunggu ACC (Pending)',
@@ -30,6 +31,7 @@ export const PengajuanMetadata: ModuleMetadata<Pengajuan> = {
       icon: 'Clock',
       change: 'Perlu verifikasi Kakomli',
       variant: 'warning',
+      statFilter: { key: 'statusKakomli', value: 'Pending' },
     },
     {
       title: 'Ditolak Kakomli',
@@ -37,6 +39,7 @@ export const PengajuanMetadata: ModuleMetadata<Pengajuan> = {
       icon: 'XCircle',
       change: 'Tidak linier / kuota penuh',
       variant: 'danger',
+      statFilter: { key: 'statusKakomli', value: 'Ditolak' },
     },
   ],
   fields: [

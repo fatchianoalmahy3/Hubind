@@ -28,6 +28,7 @@ export const MonitoringMetadata: ModuleMetadata<Monitoring> = {
       icon: 'Send',
       change: 'Pemberangkatan siswa',
       variant: 'info',
+      statFilter: { key: 'tahap', value: '1. Pengantaran' },
     },
     {
       title: 'Monitoring 4+ / Nilai Masuk',
@@ -53,6 +54,7 @@ export const MonitoringMetadata: ModuleMetadata<Monitoring> = {
       icon: 'CheckCircle',
       change: 'Prakerin tuntas',
       variant: 'success',
+      statFilter: { key: 'tahap', value: '8. Penarikan' },
     },
   ],
   fields: [

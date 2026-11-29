@@ -10,8 +10,10 @@ import {
   inFlightSheetFetches,
   invalidateSheetCacheEntry,
   isBackgroundRevalidationActive,
+  markSheetV4Written,
   sheetCache,
   siswaIndexCache,
+  wasRecentlyV4Written,
 } from './serverSheetCache';
 import { tryFetchBatchSheetsViaApiV4 } from './sheetsApiV4Client';
 import { tryWriteSheetViaApiV4 } from './sheetsApiV4Write';
@@ -154,7 +156,8 @@ export async function fetchLiveSheetViaGas(
 
     const gasUrl = validateGasUrl(config.gasDeployUrl);
     const separator = gasUrl.includes('?') ? '&' : '?';
-    const freshSuffix = forceRefresh ? `&fresh=1&_ts=${Date.now()}` : '';
+    const bypassGasCache = forceRefresh || wasRecentlyV4Written(config.spreadsheetId, sheetName);
+    const freshSuffix = bypassGasCache ? `&fresh=1&_ts=${Date.now()}` : '';
     const targetUrl = `${gasUrl}${separator}sheet=${encodeURIComponent(
       sheetName
     )}&year=${encodeURIComponent(config.activeYear)}&spreadsheetId=${encodeURIComponent(
@@ -292,7 +295,9 @@ export async function fetchBatchSheetsViaGas(
   if (missingSheets.length > 1) {
     try {
       const separator = gasUrl.includes('?') ? '&' : '?';
-      const freshSuffix = forceRefresh ? `&fresh=1&_ts=${Date.now()}` : '';
+      const bypassGasBatchCache =
+        forceRefresh || missingSheets.some((n) => wasRecentlyV4Written(config.spreadsheetId, n));
+      const freshSuffix = bypassGasBatchCache ? `&fresh=1&_ts=${Date.now()}` : '';
       const batchUrl = `${gasUrl}${separator}action=BATCH_GET&sheets=${encodeURIComponent(
         missingSheets.join(',')
       )}&year=${encodeURIComponent(config.activeYear)}&spreadsheetId=${encodeURIComponent(
@@ -306,7 +311,7 @@ export async function fetchBatchSheetsViaGas(
           headers: { Accept: 'application/json' },
           redirect: 'follow',
         },
-        { timeoutMs: GAS_FETCH_TIMEOUT_MS, retries: 2, baseDelayMs: 300 }
+        { timeoutMs: 22_000, retries: 1, retryOnTimeout: true, baseDelayMs: 300 }
       );
 
       if (gasRes.ok) {
@@ -458,9 +463,12 @@ export async function writeLiveSheetViaGas(
   );
 
   if (apiV4WriteReceipt) {
+    markSheetV4Written(config.spreadsheetId, sheetName);
     invalidateSheetCacheEntry(config.spreadsheetId, sheetName);
     if (sheetName === 'Master_Siswa_XI' || sheetName === 'Master_Siswa') {
       siswaIndexCache.delete(config.spreadsheetId);
+      markSheetV4Written(config.spreadsheetId, 'Master_Siswa_XI');
+      markSheetV4Written(config.spreadsheetId, 'Master_Siswa');
       invalidateSheetCacheEntry(config.spreadsheetId, 'Master_Siswa_XI');
       invalidateSheetCacheEntry(config.spreadsheetId, 'Master_Siswa');
     }
@@ -469,11 +477,15 @@ export async function writeLiveSheetViaGas(
       sheetName === 'Plotting_Pemberangkatan' ||
       sheetName === 'Nilai_Dan_Sertifikat'
     ) {
+      markSheetV4Written(config.spreadsheetId, 'data_plotting');
+      markSheetV4Written(config.spreadsheetId, 'Plotting_Pemberangkatan');
+      markSheetV4Written(config.spreadsheetId, 'Nilai_Dan_Sertifikat');
       invalidateSheetCacheEntry(config.spreadsheetId, 'data_plotting');
       invalidateSheetCacheEntry(config.spreadsheetId, 'Plotting_Pemberangkatan');
       invalidateSheetCacheEntry(config.spreadsheetId, 'Nilai_Dan_Sertifikat');
     }
     for (const dep of getDependentSheets(sheetName)) {
+      markSheetV4Written(config.spreadsheetId, dep);
       invalidateSheetCacheEntry(config.spreadsheetId, dep);
     }
     return apiV4WriteReceipt;

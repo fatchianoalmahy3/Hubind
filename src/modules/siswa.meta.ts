@@ -25,6 +25,7 @@ export const SiswaMetadata: ModuleMetadata<Siswa> = {
       icon: 'CheckCircle',
       change: 'Terplotting di DUDI',
       variant: 'success',
+      statFilter: { key: 'statusPKL', value: ['Sedang PKL', 'Diterima DUDI'] },
     },
     {
       title: 'Proses Pengajuan',
@@ -32,6 +33,7 @@ export const SiswaMetadata: ModuleMetadata<Siswa> = {
       icon: 'Clock',
       change: 'Menunggu ACC Kakomli',
       variant: 'warning',
+      statFilter: { key: 'statusPKL', value: 'Diajukan' },
     },
     {
       title: 'Belum Mendaftar',
@@ -39,6 +41,7 @@ export const SiswaMetadata: ModuleMetadata<Siswa> = {
       icon: 'AlertCircle',
       change: 'Perlu bimbingan walas',
       variant: 'danger',
+      statFilter: { key: 'statusPKL', value: 'Belum Daftar' },
     },
   ],
   fields: [

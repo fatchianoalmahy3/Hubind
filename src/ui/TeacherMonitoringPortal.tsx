@@ -10,7 +10,7 @@ import { DudiContactPopupModal } from './monitoring-portal/DudiContactPopupModal
 import { OfficerComplianceNoticeModal } from './monitoring-portal/OfficerComplianceNoticeModal';
 import { MonitoringSaveSuccessModal } from './monitoring-portal/MonitoringSaveSuccessModal';
 import { StageEditConfirmModal } from './monitoring-portal/StageEditConfirmModal';
-import { getStudentKey } from './monitoring-portal/types';
+import { BatchValidationPopupModal } from './monitoring-portal/BatchValidationPopupModal';
 import { useTeacherMonitoring } from './monitoring-portal/useTeacherMonitoring';
 import { CrudLoadingOverlay, TopProgressBar } from './CrudProgressFeedback';
 import { PWAInstallGate } from './PWAInstallGate';
@@ -84,12 +84,38 @@ export const TeacherMonitoringPortal: React.FC<TeacherMonitoringPortalProps> = (
           e.preventDefault();
           return;
         }
+        if (m.pendingBatchValidationPopup) {
+          e.preventDefault();
+          m.dismissBatchValidationPopup();
+          return;
+        }
+        if (m.activeFocusStudentKey) {
+          e.preventDefault();
+          m.closeStudentFocus();
+          return;
+        }
+        if (m.pendingEditConfirm) {
+          e.preventDefault();
+          m.cancelStageEditConfirm();
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSaveLocked, m.saveReceipt, onClose]);
+  }, [
+    isOpen,
+    isSaveLocked,
+    m.saveReceipt,
+    m.pendingBatchValidationPopup,
+    m.activeFocusStudentKey,
+    m.pendingEditConfirm,
+    m.dismissBatchValidationPopup,
+    m.closeStudentFocus,
+    m.cancelStageEditConfirm,
+    onClose,
+  ]);
 
   if (!isOpen) return null;
 
@@ -333,10 +359,10 @@ export const TeacherMonitoringPortal: React.FC<TeacherMonitoringPortalProps> = (
               disabled={isSaveLocked}
               onGoToDudiList={() => handleChangePortalTab('dudi')}
               onGoToMonitoringStudent={(studentIdx) => {
-                if (typeof studentIdx === 'number') {
-                  m.setSelectedStudentIndex(studentIdx);
-                }
                 handleChangePortalTab('monitoring');
+                if (typeof studentIdx === 'number') {
+                  m.openStudentFocusByIndex(studentIdx);
+                }
               }}
               onLogout={() => {
                 setShowProgressTab(false);
@@ -378,13 +404,14 @@ export const TeacherMonitoringPortal: React.FC<TeacherMonitoringPortalProps> = (
               isStageCompleted={m.isStageCompleted}
               draftsByKey={m.draftsByKey}
               activeWorkshopDraft={m.activeWorkshopDraft}
+              withdrawalDraft={m.withdrawalDraft}
               editUnlockedKeys={m.editUnlockedKeys}
               batchSelectedKeys={m.batchSelectedKeys}
               gradeEditDrafts={m.gradeEditDrafts}
               editingGradeByStudent={m.editingGradeByStudent}
-              focusedStudentKey={
-                m.activeStudent ? getStudentKey(m.activeStudent, m.selectedStudentIndex) : ''
-              }
+              activeFocusStudentKey={m.activeFocusStudentKey}
+              onOpenStudentFocus={m.openStudentFocus}
+              onCloseStudentFocus={m.closeStudentFocus}
               savingGradeEdit={m.savingGradeEdit}
               submitting={m.submitting}
               formError={m.formError}
@@ -406,6 +433,7 @@ export const TeacherMonitoringPortal: React.FC<TeacherMonitoringPortalProps> = (
               onChangeStepToDudiList={m.backToDudiList}
               onSelectStage={m.setStudentStage}
               onUpdateWorkshopDraft={m.updateActiveWorkshopDraft}
+              onUpdateWithdrawalDraft={m.updateWithdrawalDraft}
               onCopyWorkshopFromPrevStage={m.copyWorkshopFromPrevStage}
               onMarkAllBengkelBaik={m.markAllBengkelBaik}
               onToggleBatchStudent={m.toggleBatchStudentKey}
@@ -528,6 +556,13 @@ export const TeacherMonitoringPortal: React.FC<TeacherMonitoringPortalProps> = (
           onViewReadOnly={m.confirmStageViewReadOnly}
           onConfirmEdit={m.confirmStageEditUnlock}
           onCancel={m.cancelStageEditConfirm}
+        />
+
+        <BatchValidationPopupModal
+          pending={m.pendingBatchValidationPopup}
+          onRedirectToStudent={m.redirectFromValidationPopup}
+          onProceedSelectedOnly={m.proceedSavePartialFromPopup}
+          onClose={m.dismissBatchValidationPopup}
         />
 
         <OfficerComplianceNoticeModal

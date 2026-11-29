@@ -18,8 +18,10 @@ export function useDynamicForm<T extends Record<string, any>>(
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const setValue = (key: string, val: any) => {
+    setSubmitError(null);
     setValues((prev) => ({ ...prev, [key]: val }));
     if (errors[key]) {
       setErrors((prev) => {
@@ -31,6 +33,7 @@ export function useDynamicForm<T extends Record<string, any>>(
   };
 
   const setMultipleValues = (patch: Record<string, any>) => {
+    setSubmitError(null);
     setValues((prev) => ({ ...prev, ...patch }));
     setErrors((prev) => {
       let changed = false;
@@ -113,6 +116,7 @@ export function useDynamicForm<T extends Record<string, any>>(
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    setSubmitError(null);
     if (!validate()) return;
 
     setSubmitting(true);
@@ -120,6 +124,9 @@ export function useDynamicForm<T extends Record<string, any>>(
       await onSubmit(values as T);
     } catch (err: any) {
       console.error('Form submission failed', err);
+      setSubmitError(
+        err?.message || 'Gagal menyimpan data ke Cloud Server. Periksa koneksi atau isi formulir.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -133,6 +140,7 @@ export function useDynamicForm<T extends Record<string, any>>(
     });
     setValues(defaults);
     setErrors({});
+    setSubmitError(null);
   };
 
   return {
@@ -141,6 +149,8 @@ export function useDynamicForm<T extends Record<string, any>>(
     setMultipleValues,
     errors,
     submitting,
+    submitError,
+    clearSubmitError: () => setSubmitError(null),
     handleSubmit,
     resetForm,
   };

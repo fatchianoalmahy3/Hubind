@@ -172,6 +172,10 @@ export function registerRestApiRoutes(app: Express): void {
               mutatedId: typeof rawHint.mutatedId === 'string' ? rawHint.mutatedId : undefined,
               previousName: typeof rawHint.previousName === 'string' ? rawHint.previousName : undefined,
               nextName: typeof rawHint.nextName === 'string' ? rawHint.nextName : undefined,
+              previousNis: typeof rawHint.previousNis === 'string' ? rawHint.previousNis : undefined,
+              nextNis: typeof rawHint.nextNis === 'string' ? rawHint.nextNis : undefined,
+              previousCode: typeof rawHint.previousCode === 'string' ? rawHint.previousCode : undefined,
+              nextCode: typeof rawHint.nextCode === 'string' ? rawHint.nextCode : undefined,
             }
           : undefined;
       const summary = await recalculateAllRelations(scope, forceRefresh, mutationHint);

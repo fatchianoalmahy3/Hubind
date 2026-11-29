@@ -16,8 +16,14 @@ import {
   serializeFormat0701Tag,
   serializeKompetensiList,
   serializeKondisiBengkel,
+  serializePenarikanTag,
   stripStructuredTagsFromNote,
 } from '../../../src/core/utils/monitoringHelpers';
+import type {
+  PenarikanJurnalStatus,
+  PenarikanKemitraanRating,
+  PenarikanSertifikatStatus,
+} from '../../../src/core/types/schema';
 import {
   aggregatePetugasDudiGroups,
   buildDudiStudentsWithSummary,
@@ -32,6 +38,7 @@ import {
 } from '../../config/runtimeConfig';
 import {
   syncDudiContactToMasterAndPengajuan,
+  syncStudentsCompletedPklStatus,
   upsertNilaiDanSertifikat,
 } from '../../services/monitoringDomainService';
 import {
@@ -770,6 +777,7 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
         });
       }
       const stageStr = stageStrInput || getStageValueByNumber(stageNum);
+      const isWithdrawalStage = stageNum === 8;
 
       const validStudents = rawStudents.filter(
         (s: any) => s && (String(s.nis || '').trim() || String(s.nama_siswa || '').trim())
@@ -781,27 +789,52 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
         });
       }
 
-      const kompetensiArr = parseKompetensiList(payload.kompetensi_siswa);
-      if (kompetensiArr.length < 2) {
-        return res.status(400).json({
-          success: false,
-          message: 'Harap isikan minimal 2 baris Kompetensi yang didapat pada Blok Bengkel DUDI.',
-        });
+      let kompetensiArr: string[] = [];
+      let kompetensiSerialized = '';
+      let kondisiCheck = parseKondisiBengkel(null);
+      let kondisiSerialized = '';
+      let penarikanConfirmed = false;
+      let rekomendasiKemitraan: PenarikanKemitraanRating | '' = '';
+
+      if (isWithdrawalStage) {
+        penarikanConfirmed = payload.penarikan_confirmed === true;
+        if (!penarikanConfirmed) {
+          return res.status(400).json({
+            success: false,
+            message: 'Harap centang konfirmasi serah terima & penarikan siswa dengan pihak DUDI.',
+          });
+        }
+        const rawRek = String(payload.rekomendasi_kemitraan || '').trim();
+        if (rawRek !== 'Bersedia' && rawRek !== 'Evaluasi' && rawRek !== 'Tidak Bersedia') {
+          return res.status(400).json({
+            success: false,
+            message: 'Harap pilih status Rekomendasi Kemitraan DUDI untuk angkatan berikutnya.',
+          });
+        }
+        rekomendasiKemitraan = rawRek;
+      } else {
+        kompetensiArr = parseKompetensiList(payload.kompetensi_siswa);
+        if (kompetensiArr.length < 2) {
+          return res.status(400).json({
+            success: false,
+            message: 'Harap isikan minimal 2 baris Kompetensi yang didapat pada Blok Bengkel DUDI.',
+          });
+        }
+        kompetensiSerialized = serializeKompetensiList(kompetensiArr);
+        kondisiCheck = parseKondisiBengkel(payload.kondisi_bengkel);
+        if (
+          !kondisiCheck.volumePekerjaan ||
+          !kondisiCheck.relevansiPekerjaan ||
+          !kondisiCheck.kenyamanan ||
+          !kondisiCheck.kelayakan
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: 'Harap lengkapi seluruh kondisi & kelayakan bengkel DUDI.',
+          });
+        }
+        kondisiSerialized = serializeKondisiBengkel(kondisiCheck);
       }
-      const kompetensiSerialized = serializeKompetensiList(kompetensiArr);
-      const kondisiCheck = parseKondisiBengkel(payload.kondisi_bengkel);
-      if (
-        !kondisiCheck.volumePekerjaan ||
-        !kondisiCheck.relevansiPekerjaan ||
-        !kondisiCheck.kenyamanan ||
-        !kondisiCheck.kelayakan
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: 'Harap lengkapi seluruh kondisi & kelayakan bengkel DUDI.',
-        });
-      }
-      const kondisiSerialized = serializeKondisiBengkel(kondisiCheck);
 
       const inputPemimpin = String(payload.nama_pemimpin || '').trim();
       const inputPic = String(payload.nama_pic || '').trim();
@@ -835,11 +868,16 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
       const sheetsToFetch = [
         ...(stageControl.requireIssuedLetter !== false ? ['Log_Penerbitan_Surat'] : []),
         ...(hasPerJurusan ? ['Master_Jurusan'] : []),
+        ...(isWithdrawalStage ? ['data_plotting'] : []),
         'Monitoring_5_Tahap',
       ];
       const { sheets: precheckSheets } = await fetchBatchSheetsViaGas(
         sheetsToFetch,
-        new Set(['Log_Penerbitan_Surat', 'Monitoring_5_Tahap']),
+        new Set([
+          'Log_Penerbitan_Surat',
+          'Monitoring_5_Tahap',
+          ...(isWithdrawalStage ? ['data_plotting'] : []),
+        ]),
         true
       ).catch(() => ({ sheets: {} as Record<string, any[]> }));
 
@@ -869,6 +907,7 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
       }));
 
       const monRows = precheckSheets['Monitoring_5_Tahap'] || [];
+      const plottingRows = precheckSheets['data_plotting'] || [];
 
       let resolvedDudiId = targetDudiId;
       if (!resolvedDudiId && targetDudiNama) {
@@ -901,6 +940,7 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
         alurBisnis: number;
         avgScore: number;
         tglTerbit: string;
+        statusPenempatan?: string;
       }> = [];
       const results: Array<{
         nis: string;
@@ -915,6 +955,8 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
         aktivitasDp: string;
         aktivitasMt: string;
         aktivitasKrt: string;
+        jurnalStatus?: string;
+        sertifikatStatus?: string;
         ttdSiswa: string;
         catatan: string;
         status: string;
@@ -962,18 +1004,23 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
         }
 
         const prevEnabledStage = getPreviousEnabledStage(studentPolicy.enabledStages, stageNum);
-        if (studentPolicy.requireSequential && prevEnabledStage !== null) {
-          const summary = buildStudentMonitoringSummary(
-            {
-              nis: cleanNis,
-              nama: namaSiswa,
-              idPenempatan: inputIdPenempatan,
-              dudi_name: targetDudiNama,
-            },
-            monRows,
-            []
-          );
-          if (!summary.completedStages.includes(prevEnabledStage)) {
+        const needStuSummary =
+          (studentPolicy.requireSequential && prevEnabledStage !== null) || isWithdrawalStage;
+        const stuSummary = needStuSummary
+          ? buildStudentMonitoringSummary(
+              {
+                nis: cleanNis,
+                nama: namaSiswa,
+                idPenempatan: inputIdPenempatan,
+                dudi_name: targetDudiNama,
+              },
+              monRows,
+              isWithdrawalStage ? plottingRows : []
+            )
+          : null;
+
+        if (studentPolicy.requireSequential && prevEnabledStage !== null && stuSummary) {
+          if (!stuSummary.completedStages.includes(prevEnabledStage)) {
             const prevStageLabel = getStageValueByNumber(prevEnabledStage);
             return res.status(400).json({
               success: false,
@@ -983,22 +1030,53 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
           }
         }
 
-        const bukuLaporan = String(stu.buku_laporan || '').trim().toUpperCase();
-        if (!['BLM', 'SDH', 'TDK'].includes(bukuLaporan)) {
-          return res.status(400).json({
-            success: false,
-            message: `Harap pilih status Buku Laporan (Belum Selesai, Sudah Dikerjakan, atau Tidak Mengerjakan) untuk ${namaSiswa}.`,
-          });
-        }
+        let bukuLaporan = '';
+        let aktivitasDp = '';
+        let aktivitasMt = '';
+        let aktivitasKrt = '';
+        let jurnalStatus: PenarikanJurnalStatus | '' = '';
+        let sertifikatStatus: PenarikanSertifikatStatus | '' = '';
 
-        const aktivitasDp = String(stu.aktivitas_dp || '').trim();
-        const aktivitasMt = String(stu.aktivitas_mt || '').trim();
-        const aktivitasKrt = String(stu.aktivitas_krt || '').trim();
-        if (!aktivitasDp || !aktivitasMt || !aktivitasKrt) {
-          return res.status(400).json({
-            success: false,
-            message: `Harap lengkapi ceklist Kedisiplinan, Motivasi, dan Kreativitas untuk ${namaSiswa}.`,
-          });
+        if (isWithdrawalStage) {
+          const rawJurnal = String(stu.jurnal_status || '').trim();
+          if (rawJurnal !== 'Sudah Disahkan' && rawJurnal !== 'Belum Lengkap') {
+            return res.status(400).json({
+              success: false,
+              message: `Harap pilih status Buku Jurnal / Laporan PKL untuk ${namaSiswa}.`,
+            });
+          }
+          jurnalStatus = rawJurnal;
+
+          const rawSertifikat = String(stu.sertifikat_status || '').trim();
+          if (
+            rawSertifikat !== 'Sudah Diterima' &&
+            rawSertifikat !== 'Diproses Sekolah' &&
+            rawSertifikat !== 'Belum Ada'
+          ) {
+            return res.status(400).json({
+              success: false,
+              message: `Harap pilih status Sertifikat / Surat Keterangan PKL untuk ${namaSiswa}.`,
+            });
+          }
+          sertifikatStatus = rawSertifikat;
+        } else {
+          bukuLaporan = String(stu.buku_laporan || '').trim().toUpperCase();
+          if (!['BLM', 'SDH', 'TDK'].includes(bukuLaporan)) {
+            return res.status(400).json({
+              success: false,
+              message: `Harap pilih status Buku Laporan (Belum Selesai, Sudah Dikerjakan, atau Tidak Mengerjakan) untuk ${namaSiswa}.`,
+            });
+          }
+
+          aktivitasDp = String(stu.aktivitas_dp || '').trim();
+          aktivitasMt = String(stu.aktivitas_mt || '').trim();
+          aktivitasKrt = String(stu.aktivitas_krt || '').trim();
+          if (!aktivitasDp || !aktivitasMt || !aktivitasKrt) {
+            return res.status(400).json({
+              success: false,
+              message: `Harap lengkapi ceklist Kedisiplinan, Motivasi, dan Kreativitas untuk ${namaSiswa}.`,
+            });
+          }
         }
 
         const ttdSiswaRaw = String(stu.ttd_siswa || '').trim();
@@ -1010,10 +1088,12 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
           });
         }
 
-        const sakit = Math.max(0, Math.round(Number(stu.sakit ?? 0) || 0));
-        const izin = Math.max(0, Math.round(Number(stu.izin ?? 0) || 0));
-        const alpha = Math.max(0, Math.round(Number(stu.alpha ?? 0) || 0));
-        const nilaiMuncul = Boolean(stu.nilai_pkl_muncul);
+        const sakit = isWithdrawalStage ? 0 : Math.max(0, Math.round(Number(stu.sakit ?? 0) || 0));
+        const izin = isWithdrawalStage ? 0 : Math.max(0, Math.round(Number(stu.izin ?? 0) || 0));
+        const alpha = isWithdrawalStage ? 0 : Math.max(0, Math.round(Number(stu.alpha ?? 0) || 0));
+        const hasPayloadScores = Boolean(stu.nilai_pkl_muncul);
+        const existingSavedGrade = stuSummary?.hasSubmittedGrades ? stuSummary.submittedGradeSummary : null;
+        const nilaiMuncul = isWithdrawalStage ? !existingSavedGrade || hasPayloadScores : hasPayloadScores;
 
         let k3lh = 0;
         let softskill = 0;
@@ -1028,22 +1108,31 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
           if ([k3lh, softskill, teknis, alurBisnis].some((v) => !Number.isFinite(v) || v < 1 || v > 100)) {
             return res.status(400).json({
               success: false,
-              message: `Keempat nilai PKL (1–100) untuk ${namaSiswa} wajib diisi lengkap.`,
+              message: isWithdrawalStage
+                ? `Nilai Final PKL (1–100) untuk ${namaSiswa} wajib diisi lengkap sebelum penarikan.`
+                : `Keempat nilai PKL (1–100) untuk ${namaSiswa} wajib diisi lengkap.`,
             });
           }
           avgScore = calculateEqualWeightedAverage(k3lh, softskill, teknis, alurBisnis);
         }
 
         const cleanUserNote = stripStructuredTagsFromNote(stu.catatan_perkembangan);
-        const f0701Tag = serializeFormat0701Tag({
-          bukuLaporan,
-          dp: aktivitasDp,
-          mt: aktivitasMt,
-          krt: aktivitasKrt,
-          kompetensiList: kompetensiArr,
-          kondisiBengkel: kondisiCheck,
-        });
-        const noteCombined = [cleanUserNote, f0701Tag].filter(Boolean).join(' ').trim();
+        const structuredTag = isWithdrawalStage
+          ? serializePenarikanTag({
+              serahTerimaConfirmed: penarikanConfirmed,
+              rekomendasiKemitraan,
+              jurnalStatus,
+              sertifikatStatus,
+            })
+          : serializeFormat0701Tag({
+              bukuLaporan,
+              dp: aktivitasDp,
+              mt: aktivitasMt,
+              krt: aktivitasKrt,
+              kompetensiList: kompetensiArr,
+              kondisiBengkel: kondisiCheck,
+            });
+        const noteCombined = [cleanUserNote, structuredTag].filter(Boolean).join(' ').trim();
 
         const matchedExistingRow = monRows.find((r: any) => {
           const rMonId = pickField(r, 'ID_Monitoring', 'idMonitoring', 'id');
@@ -1133,10 +1222,18 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
           ttdSiswa: safeTtdSiswa,
           Foto_Bukti_Drive: '',
           fotoBuktiUrl: '',
-          Nilai_DUDI_Terkumpul: nilaiMuncul && avgScore > 0 ? 'Ya' : 'Belum',
-          nilaiDudiTerkumpul: nilaiMuncul && avgScore > 0,
-          Blangko_Sertifikat_Bawa: stageNum >= studentPolicy.gradeStage ? 'Ya' : 'Belum',
-          blangkoSertifikatBawa: stageNum >= studentPolicy.gradeStage,
+          Nilai_DUDI_Terkumpul: nilaiMuncul && avgScore > 0 ? 'Ya' : existingSavedGrade ? 'Ya' : 'Belum',
+          nilaiDudiTerkumpul: Boolean((nilaiMuncul && avgScore > 0) || existingSavedGrade),
+          Blangko_Sertifikat_Bawa: isWithdrawalStage
+            ? sertifikatStatus === 'Sudah Diterima'
+              ? 'Ya'
+              : 'Belum'
+            : stageNum >= studentPolicy.gradeStage
+            ? 'Ya'
+            : 'Belum',
+          blangkoSertifikatBawa: isWithdrawalStage
+            ? sertifikatStatus === 'Sudah Diterima'
+            : stageNum >= studentPolicy.gradeStage,
           Status_Tahap: 'Terlaksana',
           statusTahap: 'Terlaksana',
         };
@@ -1169,8 +1266,36 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
             alurBisnis,
             avgScore,
             tglTerbit: tglVal,
+            ...(isWithdrawalStage ? { statusPenempatan: 'Selesai PKL' } : {}),
           });
         }
+
+        const effectiveReceiptAvg =
+          nilaiMuncul && avgScore > 0 ? avgScore : existingSavedGrade?.rataRata;
+        const effectiveReceiptSummary =
+          nilaiMuncul && avgScore > 0
+            ? {
+                monitoringId: idMonitoring,
+                k3lh,
+                softskill,
+                teknis,
+                alurBisnis,
+                rataRata: avgScore,
+                tahapDiinput: stageStr,
+                tanggal: tglVal,
+              }
+            : existingSavedGrade && existingSavedGrade.rataRata > 0
+            ? {
+                monitoringId: existingSavedGrade.monitoringId || idMonitoring,
+                k3lh: Number(existingSavedGrade.k3lh ?? 0),
+                softskill: Number(existingSavedGrade.softskill ?? 0),
+                teknis: Number(existingSavedGrade.teknis ?? 0),
+                alurBisnis: Number(existingSavedGrade.alurBisnis ?? 0),
+                rataRata: existingSavedGrade.rataRata,
+                tahapDiinput: existingSavedGrade.tahapDiinput || stageStr,
+                tanggal: existingSavedGrade.tanggal || tglVal,
+              }
+            : undefined;
 
         results.push({
           nis: cleanNis,
@@ -1185,23 +1310,15 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
           aktivitasDp,
           aktivitasMt,
           aktivitasKrt,
+          ...(isWithdrawalStage ? { jurnalStatus, sertifikatStatus } : {}),
           ttdSiswa: safeTtdSiswa,
           catatan: cleanUserNote,
           status: 'Terlaksana',
-          ...(nilaiMuncul && avgScore > 0
+          ...(effectiveReceiptAvg && effectiveReceiptAvg > 0
             ? {
-                gradeAvg: avgScore,
-                gradePredikat: getPredikatFromScore(avgScore),
-                gradeSummary: {
-                  monitoringId: idMonitoring,
-                  k3lh,
-                  softskill,
-                  teknis,
-                  alurBisnis,
-                  rataRata: avgScore,
-                  tahapDiinput: stageStr,
-                  tanggal: tglVal,
-                },
+                gradeAvg: effectiveReceiptAvg,
+                gradePredikat: getPredikatFromScore(effectiveReceiptAvg),
+                ...(effectiveReceiptSummary ? { gradeSummary: effectiveReceiptSummary } : {}),
               }
             : {}),
         });
@@ -1254,6 +1371,17 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
         }
       }
 
+      let statusSelesaiUpdatedCount = 0;
+      if (isWithdrawalStage) {
+        statusSelesaiUpdatedCount = await syncStudentsCompletedPklStatus({
+          nisList: results.map((r) => r.nis),
+          placementIds: results.map((r) => r.idPenempatan),
+        }).catch((err) => {
+          console.warn('[submit-monitoring-batch] Sync Selesai PKL status warning:', err);
+          return 0;
+        });
+      }
+
       res.json({
         success: true,
         verifiedInSpreadsheet: lastWriteReceipt.verified,
@@ -1261,6 +1389,7 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
         savedAt: lastWriteReceipt.savedAt || new Date().toISOString(),
         savedCount: results.length,
         gradeSyncedCount,
+        statusSelesaiUpdatedCount,
         dudiContactSynced,
         dudiContact:
           inputPemimpin || inputPic || inputTelpDudi || inputHariKerja || inputJamKerja
@@ -1273,7 +1402,9 @@ export function registerPublicTeacherMonitoringRoutes(app: Express): void {
               }
             : undefined,
         results,
-        message: `Data ${stageStr} tersimpan di server untuk ${results.length} siswa.`,
+        message: isWithdrawalStage
+          ? `Penarikan ${results.length} siswa tersimpan di server & status diperbarui ke Selesai PKL.`
+          : `Data ${stageStr} tersimpan di server untuk ${results.length} siswa.`,
       });
     } catch (err: any) {
       handlePortalError(res, err);

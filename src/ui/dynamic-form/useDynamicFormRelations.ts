@@ -178,7 +178,6 @@ export function useDynamicFormRelations<T extends Record<string, any>>({
       unsubs.push(svc.onDataUpdated(() => {
         svc.getAll().then((list) => { if (!cancelled) setMasterDudi(list); }).catch(() => {});
       }));
-      if (sources.has('dudi')) void svc.reloadFromSpreadsheet().catch(() => {});
     }
     if (sources.has('guru') || sources.has('dudi') || sources.has('siswa')) {
       const svc = GuruService.getInstance();
@@ -186,7 +185,6 @@ export function useDynamicFormRelations<T extends Record<string, any>>({
       unsubs.push(svc.onDataUpdated(() => {
         svc.getAll().then((list) => { if (!cancelled) setMasterGuru(list); }).catch(() => {});
       }));
-      if (sources.has('guru') || sources.has('dudi')) void svc.reloadFromSpreadsheet().catch(() => {});
     }
     if (sources.has('siswa')) {
       const svc = SiswaService.getInstance();

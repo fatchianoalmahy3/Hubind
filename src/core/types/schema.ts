@@ -305,3 +305,15 @@ export interface IssuedStageDetail {
   linkPdf?: string;
 }
 
+export type PenarikanKemitraanRating = 'Bersedia' | 'Evaluasi' | 'Tidak Bersedia';
+export type PenarikanJurnalStatus = 'Sudah Disahkan' | 'Belum Lengkap';
+export type PenarikanSertifikatStatus = 'Sudah Diterima' | 'Diproses Sekolah' | 'Belum Ada';
+
+export interface PenarikanMetaData {
+  serahTerimaConfirmed?: boolean;
+  rekomendasiKemitraan?: PenarikanKemitraanRating | '';
+  jurnalStatus?: PenarikanJurnalStatus | '';
+  sertifikatStatus?: PenarikanSertifikatStatus | '';
+}
+
+

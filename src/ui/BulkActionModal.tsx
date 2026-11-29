@@ -1,7 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { X, Layers, CheckCircle2, Trash2, Download, UserCheck, AlertTriangle, Printer, Loader2 } from 'lucide-react';
+import {
+  X,
+  Layers,
+  CheckCircle2,
+  Trash2,
+  Download,
+  UserCheck,
+  AlertTriangle,
+  Printer,
+  Loader2,
+  ArrowRightLeft,
+} from 'lucide-react';
 import { GuruService } from '../services/GuruService';
-import { Guru } from '../core/types/schema';
+import { KelasService } from '../services/KelasService';
+import { Guru, Kelas } from '../core/types/schema';
 import { CrudLoadingOverlay, TopProgressBar } from './CrudProgressFeedback';
 
 interface BulkActionModalProps {
@@ -11,6 +23,8 @@ interface BulkActionModalProps {
   onBulkDelete?: () => Promise<void>;
   onBulkApprove?: () => Promise<void>;
   onBulkAssignTeacher?: (teacherName: string) => Promise<void>;
+  onBulkUpdateSiswaKelas?: (kelasName: string, jurusanName?: string) => Promise<void>;
+  onBulkUpdatePlacementStatus?: (statusPenempatan: string) => Promise<void>;
   onBulkPrint?: () => void;
   onExportSelected: () => void;
   moduleTitle: string;
@@ -23,6 +37,8 @@ export const BulkActionModal: React.FC<BulkActionModalProps> = ({
   onBulkDelete,
   onBulkApprove,
   onBulkAssignTeacher,
+  onBulkUpdateSiswaKelas,
+  onBulkUpdatePlacementStatus,
   onBulkPrint,
   onExportSelected,
   moduleTitle,
@@ -31,6 +47,9 @@ export const BulkActionModal: React.FC<BulkActionModalProps> = ({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [guruList, setGuruList] = useState<Guru[]>([]);
   const [selectedTeacher, setSelectedTeacher] = useState('');
+  const [kelasList, setKelasList] = useState<Kelas[]>([]);
+  const [selectedKelas, setSelectedKelas] = useState('');
+  const [selectedStatus, setSelectedStatus] = useState('Sedang Berjalan');
 
   useEffect(() => {
     if (!isOpen) {
@@ -48,7 +67,18 @@ export const BulkActionModal: React.FC<BulkActionModalProps> = ({
         })
         .catch(() => setGuruList([]));
     }
-  }, [isOpen, onBulkAssignTeacher]);
+    if (onBulkUpdateSiswaKelas) {
+      KelasService.getInstance()
+        .getAll()
+        .then((list) => {
+          setKelasList(list);
+          if (list.length > 0 && !selectedKelas) {
+            setSelectedKelas(list[0].namaKelas);
+          }
+        })
+        .catch(() => setKelasList([]));
+    }
+  }, [isOpen, onBulkAssignTeacher, onBulkUpdateSiswaKelas]);
 
   if (!isOpen) return null;
 
@@ -79,6 +109,29 @@ export const BulkActionModal: React.FC<BulkActionModalProps> = ({
     setLoading(true);
     try {
       await onBulkAssignTeacher(selectedTeacher.trim());
+      onClose();
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleUpdateKelas = async () => {
+    if (!onBulkUpdateSiswaKelas || !selectedKelas.trim()) return;
+    const matched = kelasList.find((k) => k.namaKelas === selectedKelas.trim());
+    setLoading(true);
+    try {
+      await onBulkUpdateSiswaKelas(selectedKelas.trim(), matched?.jurusan);
+      onClose();
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleUpdatePlacementStatus = async () => {
+    if (!onBulkUpdatePlacementStatus || !selectedStatus) return;
+    setLoading(true);
+    try {
+      await onBulkUpdatePlacementStatus(selectedStatus);
       onClose();
     } finally {
       setLoading(false);
@@ -180,6 +233,79 @@ export const BulkActionModal: React.FC<BulkActionModalProps> = ({
                   onClick={handleAssign}
                   disabled={loading || !selectedTeacher.trim()}
                   className="h-9 px-3.5 bg-blue-600 text-white text-xs font-semibold rounded-lg hover:bg-blue-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  {loading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                  <span>Terapkan</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {onBulkUpdateSiswaKelas && (
+            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                <Layers className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>Pindahkan Kelas / Jurusan Massal</span>
+              </div>
+              <div className="flex gap-2">
+                {kelasList.length > 0 ? (
+                  <select
+                    value={selectedKelas}
+                    onChange={(e) => setSelectedKelas(e.target.value)}
+                    className="flex-1 h-9 px-2.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                  >
+                    {kelasList.map((k, idx) => (
+                      <option key={`${k.id || 'kls'}_${idx}`} value={k.namaKelas}>
+                        {k.namaKelas}
+                        {k.jurusan ? ` — ${k.jurusan}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={selectedKelas}
+                    onChange={(e) => setSelectedKelas(e.target.value)}
+                    placeholder="Contoh: XI TKR 1..."
+                    className="flex-1 h-9 px-2.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={handleUpdateKelas}
+                  disabled={loading || !selectedKelas.trim()}
+                  className="h-9 px-3.5 bg-blue-600 text-white text-xs font-semibold rounded-lg hover:bg-blue-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  {loading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                  <span>Terapkan</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {onBulkUpdatePlacementStatus && (
+            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                <ArrowRightLeft className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Ubah Status PKL Massal</span>
+              </div>
+              <div className="flex gap-2">
+                <select
+                  value={selectedStatus}
+                  onChange={(e) => setSelectedStatus(e.target.value)}
+                  className="flex-1 h-9 px-2.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                >
+                  <option value="Terjadwal">Terjadwal</option>
+                  <option value="Sedang Berjalan">Sedang Berjalan</option>
+                  <option value="Selesai PKL">Selesai PKL</option>
+                  <option value="Pindah DUDI">Pindah DUDI</option>
+                  <option value="Dibatalkan">Dibatalkan</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={handleUpdatePlacementStatus}
+                  disabled={loading || !selectedStatus}
+                  className="h-9 px-3.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg hover:bg-emerald-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   {loading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
                   <span>Terapkan</span>

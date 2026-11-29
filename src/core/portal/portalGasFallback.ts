@@ -15,9 +15,17 @@ import {
   serializeFormat0701Tag,
   serializeKompetensiList,
   serializeKondisiBengkel,
+  serializePenarikanTag,
   stripStructuredTagsFromNote,
 } from '../utils/monitoringHelpers';
-import { type IssuedStageDetail, type Jurusan, type MonitoringStageControl } from '../types/schema';
+import {
+  type IssuedStageDetail,
+  type Jurusan,
+  type MonitoringStageControl,
+  type PenarikanJurnalStatus,
+  type PenarikanKemitraanRating,
+  type PenarikanSertifikatStatus,
+} from '../types/schema';
 import {
   getTodayWibDateTime,
   getTodayWibIsoDate,
@@ -140,6 +148,7 @@ async function upsertNilaiDanSertifikatFallback(params: {
   alurBisnis: number;
   avgScore: number;
   tglVal: string;
+  statusPenempatan?: string;
 }): Promise<boolean> {
   const {
     cleanNis,
@@ -147,6 +156,7 @@ async function upsertNilaiDanSertifikatFallback(params: {
     idDudi,
     namaDudi,
     tglVal,
+    statusPenempatan,
   } = params;
 
   let resolvedDudiId = String(idDudi || '').trim();
@@ -192,6 +202,12 @@ async function upsertNilaiDanSertifikatFallback(params: {
       nis: cleanNis || pickField(existingRow, 'NIS', 'nis'),
       ID_DUDI: existingDudiId,
       idDudi: existingDudiId,
+      ...(statusPenempatan
+        ? {
+            Status_Penempatan: statusPenempatan,
+            statusPenempatan,
+          }
+        : {}),
       No_Seri_Blangko: pickField(existingRow, 'No_Seri_Blangko', 'noSeriBlangko'),
       noSeriBlangko: pickField(existingRow, 'No_Seri_Blangko', 'noSeriBlangko'),
       Status_Blangko: pickField(existingRow, 'Status_Blangko', 'statusBlangko') || 'Tersedia',
@@ -202,6 +218,7 @@ async function upsertNilaiDanSertifikatFallback(params: {
       tanggalTerbit: pickField(existingRow, 'Tgl_Terbit', 'tanggalTerbit') || tglVal,
     });
   } else {
+    const nextPlacementStatus = statusPenempatan || 'Terjadwal';
     await writeSheetDirect('data_plotting', 'CREATE', {
       id: idPenempatan,
       ID_Penempatan: idPenempatan,
@@ -212,8 +229,8 @@ async function upsertNilaiDanSertifikatFallback(params: {
       idDudi: resolvedDudiId,
       Nama_DUDI: namaDudi || '',
       namaDudi: namaDudi || '',
-      Status_Penempatan: 'Terjadwal',
-      statusPenempatan: 'Terjadwal',
+      Status_Penempatan: nextPlacementStatus,
+      statusPenempatan: nextPlacementStatus,
       No_Seri_Blangko: '',
       noSeriBlangko: '',
       Status_Blangko: 'Tersedia',
@@ -225,6 +242,114 @@ async function upsertNilaiDanSertifikatFallback(params: {
     });
   }
   return true;
+}
+
+const CLOSED_PLACEMENT_STATUSES_FB = new Set([
+  'dibatalkan',
+  'batal',
+  'pindah dudi',
+  'selesai pkl',
+]);
+
+async function syncStudentsCompletedPklStatusFallback(params: {
+  nisList: string[];
+  placementIds: string[];
+}): Promise<number> {
+  const targetNisSet = new Set(
+    (params.nisList || [])
+      .map((n) => stripNisSymbols(n) || String(n || '').trim())
+      .filter(Boolean)
+  );
+  const targetPltSet = new Set(
+    (params.placementIds || []).map((id) => String(id || '').trim()).filter(Boolean)
+  );
+  if (targetNisSet.size === 0 && targetPltSet.size === 0) return 0;
+
+  const [plottingRows, siswaPrimaryRows] = await Promise.all([
+    readSheetDirect('data_plotting', true, true).catch(() => [] as any[]),
+    readSheetDirect('Master_Siswa_XI', true, true).catch(() => [] as any[]),
+  ]);
+
+  let siswaSheetName = 'Master_Siswa_XI';
+  let siswaRows = siswaPrimaryRows;
+  if (siswaRows.length === 0) {
+    const siswaFallback = await readSheetDirect('Master_Siswa', true, true).catch(() => [] as any[]);
+    if (siswaFallback.length > 0) {
+      siswaSheetName = 'Master_Siswa';
+      siswaRows = siswaFallback;
+    }
+  }
+
+  const updatedPlacementKeys = new Set<string>();
+  const completedPlacementNis = new Set<string>();
+  const plottingUpdates: any[] = [];
+
+  for (const row of plottingRows) {
+    const rowPlt = pickField(row, 'ID_Penempatan', 'idPenempatan', 'id');
+    const rowNis = stripNisSymbols(pickField(row, 'NIS', 'nis')) || pickField(row, 'NIS', 'nis');
+    const rowStatus = normalizeStr(pickField(row, 'Status_Penempatan', 'statusPenempatan'));
+
+    if (rowStatus === 'dibatalkan' || rowStatus === 'batal' || rowStatus === 'pindah dudi') continue;
+    const matched = Boolean((rowPlt && targetPltSet.has(rowPlt)) || (rowNis && targetNisSet.has(rowNis)));
+    if (!matched) continue;
+
+    if (rowNis) completedPlacementNis.add(rowNis);
+    if (rowStatus !== 'selesai pkl' && rowPlt) {
+      updatedPlacementKeys.add(rowPlt);
+      plottingUpdates.push({
+        id: rowPlt,
+        ID_Penempatan: rowPlt,
+        idPenempatan: rowPlt,
+        _sheetRowNumber: row._sheetRowNumber,
+        Status_Penempatan: 'Selesai PKL',
+        statusPenempatan: 'Selesai PKL',
+      });
+    }
+  }
+
+  const activeOtherPlacementNis = new Set<string>();
+  for (const row of plottingRows) {
+    const rowPlt = pickField(row, 'ID_Penempatan', 'idPenempatan', 'id');
+    if (rowPlt && updatedPlacementKeys.has(rowPlt)) continue;
+    const rowNis = stripNisSymbols(pickField(row, 'NIS', 'nis')) || pickField(row, 'NIS', 'nis');
+    if (!rowNis) continue;
+    const rowStatus = normalizeStr(pickField(row, 'Status_Penempatan', 'statusPenempatan'));
+    if (!CLOSED_PLACEMENT_STATUSES_FB.has(rowStatus)) {
+      activeOtherPlacementNis.add(rowNis);
+    }
+  }
+
+  let updatedCount = 0;
+  for (const u of plottingUpdates) {
+    await writeSheetDirect('data_plotting', 'UPDATE', u).catch(() => {});
+  }
+
+  const transitionedNis = new Set<string>();
+  for (const s of siswaRows) {
+    const sId = pickField(s, 'ID', 'id', 'NIS', 'nis');
+    if (!sId) continue;
+    const sNis = stripNisSymbols(pickField(s, 'NIS', 'nis')) || pickField(s, 'NIS', 'nis');
+    if (!sNis || !targetNisSet.has(sNis) || activeOtherPlacementNis.has(sNis)) continue;
+    const currStatus = normalizeStr(pickField(s, 'Status_PKL', 'statusPKL'));
+    if (currStatus !== 'selesai pkl') {
+      await writeSheetDirect(siswaSheetName, 'UPDATE', {
+        id: sId,
+        ID: sId,
+        _sheetRowNumber: s._sheetRowNumber,
+        Status_PKL: 'Selesai PKL',
+        statusPKL: 'Selesai PKL',
+      }).catch(() => {});
+      transitionedNis.add(sNis);
+    }
+  }
+
+  completedPlacementNis.forEach((n) => {
+    if (updatedPlacementKeys.size > 0 && !activeOtherPlacementNis.has(n)) {
+      transitionedNis.add(n);
+    }
+  });
+  updatedCount = Math.max(transitionedNis.size, updatedPlacementKeys.size);
+  return updatedCount;
 }
 
 export async function directFetchDudiList(forceRefresh = false) {
@@ -1130,6 +1255,7 @@ export async function directSubmitMonitoringBatch(payload: any) {
     throw new Error('Batch monitoring hanya berlaku untuk Tahap 2 sampai Tahap 8.');
   }
   const stageStr = stageStrInput || getStageValueByNumber(stageNum);
+  const isWithdrawalStage = stageNum === 8;
 
   const validStudents = rawStudents.filter(
     (s: any) => s && (String(s.nis || '').trim() || String(s.nama_siswa || '').trim())
@@ -1138,21 +1264,40 @@ export async function directSubmitMonitoringBatch(payload: any) {
     throw new Error('Pilih minimal 1 siswa yang akan disimpan pada tahap ini.');
   }
 
-  const kompetensiArr = parseKompetensiList(payload?.kompetensi_siswa);
-  if (kompetensiArr.length < 2) {
-    throw new Error('Harap isikan minimal 2 baris Kompetensi yang didapat pada Blok Bengkel DUDI.');
+  let kompetensiArr: string[] = [];
+  let kompetensiSerialized = '';
+  let kondisiCheck = parseKondisiBengkel(null);
+  let kondisiSerialized = '';
+  let penarikanConfirmed = false;
+  let rekomendasiKemitraan: PenarikanKemitraanRating | '' = '';
+
+  if (isWithdrawalStage) {
+    penarikanConfirmed = payload?.penarikan_confirmed === true;
+    if (!penarikanConfirmed) {
+      throw new Error('Harap centang konfirmasi serah terima & penarikan siswa dengan pihak DUDI.');
+    }
+    const rawRek = String(payload?.rekomendasi_kemitraan || '').trim();
+    if (rawRek !== 'Bersedia' && rawRek !== 'Evaluasi' && rawRek !== 'Tidak Bersedia') {
+      throw new Error('Harap pilih status Rekomendasi Kemitraan DUDI untuk angkatan berikutnya.');
+    }
+    rekomendasiKemitraan = rawRek;
+  } else {
+    kompetensiArr = parseKompetensiList(payload?.kompetensi_siswa);
+    if (kompetensiArr.length < 2) {
+      throw new Error('Harap isikan minimal 2 baris Kompetensi yang didapat pada Blok Bengkel DUDI.');
+    }
+    kompetensiSerialized = serializeKompetensiList(kompetensiArr);
+    kondisiCheck = parseKondisiBengkel(payload?.kondisi_bengkel);
+    if (
+      !kondisiCheck.volumePekerjaan ||
+      !kondisiCheck.relevansiPekerjaan ||
+      !kondisiCheck.kenyamanan ||
+      !kondisiCheck.kelayakan
+    ) {
+      throw new Error('Harap lengkapi seluruh kondisi & kelayakan bengkel DUDI.');
+    }
+    kondisiSerialized = serializeKondisiBengkel(kondisiCheck);
   }
-  const kompetensiSerialized = serializeKompetensiList(kompetensiArr);
-  const kondisiCheck = parseKondisiBengkel(payload?.kondisi_bengkel);
-  if (
-    !kondisiCheck.volumePekerjaan ||
-    !kondisiCheck.relevansiPekerjaan ||
-    !kondisiCheck.kenyamanan ||
-    !kondisiCheck.kelayakan
-  ) {
-    throw new Error('Harap lengkapi seluruh kondisi & kelayakan bengkel DUDI.');
-  }
-  const kondisiSerialized = serializeKondisiBengkel(kondisiCheck);
 
   await GoogleSheetClient.getInstance().initFromFirestore().catch(() => {});
   const stageControl = GoogleSheetClient.getInstance().getMonitoringStageControl();
@@ -1184,7 +1329,12 @@ export async function directSubmitMonitoringBatch(payload: any) {
     }
   }
 
-  const monRows = await readSheetDirect('Monitoring_5_Tahap', true, true).catch(() => [] as any[]);
+  const [monRows, plottingRows] = await Promise.all([
+    readSheetDirect('Monitoring_5_Tahap', true, true).catch(() => [] as any[]),
+    isWithdrawalStage
+      ? readSheetDirect('data_plotting', true, true).catch(() => [] as any[])
+      : Promise.resolve([] as any[]),
+  ]);
 
   let resolvedDudiId = targetDudiId;
   if (!resolvedDudiId && targetDudiNama) {
@@ -1212,6 +1362,8 @@ export async function directSubmitMonitoringBatch(payload: any) {
     aktivitasDp: string;
     aktivitasMt: string;
     aktivitasKrt: string;
+    jurnalStatus?: string;
+    sertifikatStatus?: string;
     ttdSiswa: string;
     catatan: string;
     status: string;
@@ -1256,18 +1408,23 @@ export async function directSubmitMonitoringBatch(payload: any) {
     }
 
     const prevEnabledStage = getPreviousEnabledStage(studentPolicy.enabledStages, stageNum);
-    if (studentPolicy.requireSequential && prevEnabledStage !== null) {
-      const summary = buildStudentMonitoringSummary(
-        {
-          nis: cleanNis,
-          nama: namaSiswa,
-          idPenempatan,
-          dudi_name: targetDudiNama,
-        },
-        monRows,
-        []
-      );
-      if (!summary.completedStages.includes(prevEnabledStage)) {
+    const needStuSummary =
+      (studentPolicy.requireSequential && prevEnabledStage !== null) || isWithdrawalStage;
+    const stuSummary = needStuSummary
+      ? buildStudentMonitoringSummary(
+          {
+            nis: cleanNis,
+            nama: namaSiswa,
+            idPenempatan,
+            dudi_name: targetDudiNama,
+          },
+          monRows,
+          isWithdrawalStage ? plottingRows : []
+        )
+      : null;
+
+    if (studentPolicy.requireSequential && prevEnabledStage !== null && stuSummary) {
+      if (!stuSummary.completedStages.includes(prevEnabledStage)) {
         const prevStageLabel = getStageValueByNumber(prevEnabledStage);
         throw new Error(
           `${stageStr} masih terkunci untuk ${namaSiswa}. Harap selesaikan ${prevStageLabel} terlebih dahulu.`
@@ -1275,20 +1432,44 @@ export async function directSubmitMonitoringBatch(payload: any) {
       }
     }
 
-    const bukuLaporan = String(stu.buku_laporan || '').trim().toUpperCase();
-    if (!['BLM', 'SDH', 'TDK'].includes(bukuLaporan)) {
-      throw new Error(
-        `Harap pilih status Buku Laporan (Belum Selesai, Sudah Dikerjakan, atau Tidak Mengerjakan) untuk ${namaSiswa}.`
-      );
-    }
+    let bukuLaporan = '';
+    let aktivitasDp = '';
+    let aktivitasMt = '';
+    let aktivitasKrt = '';
+    let jurnalStatus: PenarikanJurnalStatus | '' = '';
+    let sertifikatStatus: PenarikanSertifikatStatus | '' = '';
 
-    const aktivitasDp = String(stu.aktivitas_dp || '').trim();
-    const aktivitasMt = String(stu.aktivitas_mt || '').trim();
-    const aktivitasKrt = String(stu.aktivitas_krt || '').trim();
-    if (!aktivitasDp || !aktivitasMt || !aktivitasKrt) {
-      throw new Error(
-        `Harap lengkapi ceklist Kedisiplinan, Motivasi, dan Kreativitas untuk ${namaSiswa}.`
-      );
+    if (isWithdrawalStage) {
+      const rawJurnal = String(stu.jurnal_status || '').trim();
+      if (rawJurnal !== 'Sudah Disahkan' && rawJurnal !== 'Belum Lengkap') {
+        throw new Error(`Harap pilih status Buku Jurnal / Laporan PKL untuk ${namaSiswa}.`);
+      }
+      jurnalStatus = rawJurnal;
+      const rawSertifikat = String(stu.sertifikat_status || '').trim();
+      if (
+        rawSertifikat !== 'Sudah Diterima' &&
+        rawSertifikat !== 'Diproses Sekolah' &&
+        rawSertifikat !== 'Belum Ada'
+      ) {
+        throw new Error(`Harap pilih status Sertifikat / Surat Keterangan PKL untuk ${namaSiswa}.`);
+      }
+      sertifikatStatus = rawSertifikat;
+    } else {
+      bukuLaporan = String(stu.buku_laporan || '').trim().toUpperCase();
+      if (!['BLM', 'SDH', 'TDK'].includes(bukuLaporan)) {
+        throw new Error(
+          `Harap pilih status Buku Laporan (Belum Selesai, Sudah Dikerjakan, atau Tidak Mengerjakan) untuk ${namaSiswa}.`
+        );
+      }
+
+      aktivitasDp = String(stu.aktivitas_dp || '').trim();
+      aktivitasMt = String(stu.aktivitas_mt || '').trim();
+      aktivitasKrt = String(stu.aktivitas_krt || '').trim();
+      if (!aktivitasDp || !aktivitasMt || !aktivitasKrt) {
+        throw new Error(
+          `Harap lengkapi ceklist Kedisiplinan, Motivasi, dan Kreativitas untuk ${namaSiswa}.`
+        );
+      }
     }
 
     const ttdSiswaRaw = String(stu.ttd_siswa || '').trim();
@@ -1297,10 +1478,12 @@ export async function directSubmitMonitoringBatch(payload: any) {
       throw new Error(`Tanda Tangan Siswa wajib diisi untuk ${namaSiswa}.`);
     }
 
-    const sakit = Math.max(0, Math.round(Number(stu.sakit ?? 0) || 0));
-    const izin = Math.max(0, Math.round(Number(stu.izin ?? 0) || 0));
-    const alpha = Math.max(0, Math.round(Number(stu.alpha ?? 0) || 0));
-    const nilaiMuncul = Boolean(stu.nilai_pkl_muncul);
+    const sakit = isWithdrawalStage ? 0 : Math.max(0, Math.round(Number(stu.sakit ?? 0) || 0));
+    const izin = isWithdrawalStage ? 0 : Math.max(0, Math.round(Number(stu.izin ?? 0) || 0));
+    const alpha = isWithdrawalStage ? 0 : Math.max(0, Math.round(Number(stu.alpha ?? 0) || 0));
+    const hasPayloadScores = Boolean(stu.nilai_pkl_muncul);
+    const existingSavedGrade = stuSummary?.hasSubmittedGrades ? stuSummary.submittedGradeSummary : null;
+    const nilaiMuncul = isWithdrawalStage ? !existingSavedGrade || hasPayloadScores : hasPayloadScores;
 
     let k3lh = 0;
     let softskill = 0;
@@ -1312,19 +1495,33 @@ export async function directSubmitMonitoringBatch(payload: any) {
       softskill = Math.min(100, Math.max(0, Number(stu.nilai_softskill ?? 0) || 0));
       teknis = Math.min(100, Math.max(0, Number(stu.nilai_kompetensi_teknis ?? 0) || 0));
       alurBisnis = Math.min(100, Math.max(0, Number(stu.nilai_alur_bisnis ?? 0) || 0));
+      if ([k3lh, softskill, teknis, alurBisnis].some((v) => !Number.isFinite(v) || v < 1 || v > 100)) {
+        throw new Error(
+          isWithdrawalStage
+            ? `Nilai Final PKL (1–100) untuk ${namaSiswa} wajib diisi lengkap sebelum penarikan.`
+            : `Keempat nilai PKL (1–100) untuk ${namaSiswa} wajib diisi lengkap.`
+        );
+      }
       avgScore = calculateEqualWeightedAverage(k3lh, softskill, teknis, alurBisnis);
     }
 
     const cleanUserNote = stripStructuredTagsFromNote(stu.catatan_perkembangan);
-    const f0701Tag = serializeFormat0701Tag({
-      bukuLaporan,
-      dp: aktivitasDp,
-      mt: aktivitasMt,
-      krt: aktivitasKrt,
-      kompetensiList: kompetensiArr,
-      kondisiBengkel: kondisiCheck,
-    });
-    const noteCombined = [cleanUserNote, f0701Tag].filter(Boolean).join(' ').trim();
+    const structuredTag = isWithdrawalStage
+      ? serializePenarikanTag({
+          serahTerimaConfirmed: penarikanConfirmed,
+          rekomendasiKemitraan,
+          jurnalStatus,
+          sertifikatStatus,
+        })
+      : serializeFormat0701Tag({
+          bukuLaporan,
+          dp: aktivitasDp,
+          mt: aktivitasMt,
+          krt: aktivitasKrt,
+          kompetensiList: kompetensiArr,
+          kondisiBengkel: kondisiCheck,
+        });
+    const noteCombined = [cleanUserNote, structuredTag].filter(Boolean).join(' ').trim();
 
     const matchedExistingRow = monRows.find((r: any) => {
       const rMonId = pickField(r, 'ID_Monitoring', 'idMonitoring', 'id');
@@ -1413,10 +1610,18 @@ export async function directSubmitMonitoringBatch(payload: any) {
       ttdSiswa: safeTtdSiswa,
       Foto_Bukti_Drive: '',
       fotoBuktiUrl: '',
-      Nilai_DUDI_Terkumpul: nilaiMuncul && avgScore > 0 ? 'Ya' : 'Belum',
-      nilaiDudiTerkumpul: nilaiMuncul && avgScore > 0,
-      Blangko_Sertifikat_Bawa: stageNum >= studentPolicy.gradeStage ? 'Ya' : 'Belum',
-      blangkoSertifikatBawa: stageNum >= studentPolicy.gradeStage,
+      Nilai_DUDI_Terkumpul: nilaiMuncul && avgScore > 0 ? 'Ya' : existingSavedGrade ? 'Ya' : 'Belum',
+      nilaiDudiTerkumpul: Boolean((nilaiMuncul && avgScore > 0) || existingSavedGrade),
+      Blangko_Sertifikat_Bawa: isWithdrawalStage
+        ? sertifikatStatus === 'Sudah Diterima'
+          ? 'Ya'
+          : 'Belum'
+        : stageNum >= studentPolicy.gradeStage
+        ? 'Ya'
+        : 'Belum',
+      blangkoSertifikatBawa: isWithdrawalStage
+        ? sertifikatStatus === 'Sudah Diterima'
+        : stageNum >= studentPolicy.gradeStage,
       Status_Tahap: 'Terlaksana',
       statusTahap: 'Terlaksana',
     };
@@ -1449,12 +1654,40 @@ export async function directSubmitMonitoringBatch(payload: any) {
           alurBisnis,
           avgScore,
           tglVal,
+          ...(isWithdrawalStage ? { statusPenempatan: 'Selesai PKL' } : {}),
         });
         if (synced) gradeSyncedCount += 1;
       } catch {
         // non-blocking
       }
     }
+
+    const effectiveReceiptAvg =
+      nilaiMuncul && avgScore > 0 ? avgScore : existingSavedGrade?.rataRata;
+    const effectiveReceiptSummary =
+      nilaiMuncul && avgScore > 0
+        ? {
+            monitoringId: idMonitoring,
+            k3lh,
+            softskill,
+            teknis,
+            alurBisnis,
+            rataRata: avgScore,
+            tahapDiinput: stageStr,
+            tanggal: tglVal,
+          }
+        : existingSavedGrade && existingSavedGrade.rataRata > 0
+        ? {
+            monitoringId: existingSavedGrade.monitoringId || idMonitoring,
+            k3lh: Number(existingSavedGrade.k3lh ?? 0),
+            softskill: Number(existingSavedGrade.softskill ?? 0),
+            teknis: Number(existingSavedGrade.teknis ?? 0),
+            alurBisnis: Number(existingSavedGrade.alurBisnis ?? 0),
+            rataRata: existingSavedGrade.rataRata,
+            tahapDiinput: existingSavedGrade.tahapDiinput || stageStr,
+            tanggal: existingSavedGrade.tanggal || tglVal,
+          }
+        : undefined;
 
     results.push({
       nis: cleanNis,
@@ -1469,23 +1702,15 @@ export async function directSubmitMonitoringBatch(payload: any) {
       aktivitasDp,
       aktivitasMt,
       aktivitasKrt,
+      ...(isWithdrawalStage ? { jurnalStatus, sertifikatStatus } : {}),
       ttdSiswa: safeTtdSiswa,
       catatan: cleanUserNote,
       status: 'Terlaksana',
-      ...(nilaiMuncul && avgScore > 0
+      ...(effectiveReceiptAvg && effectiveReceiptAvg > 0
         ? {
-            gradeAvg: avgScore,
-            gradePredikat: getPredikatFromScore(avgScore),
-            gradeSummary: {
-              monitoringId: idMonitoring,
-              k3lh,
-              softskill,
-              teknis,
-              alurBisnis,
-              rataRata: avgScore,
-              tahapDiinput: stageStr,
-              tanggal: tglVal,
-            },
+            gradeAvg: effectiveReceiptAvg,
+            gradePredikat: getPredikatFromScore(effectiveReceiptAvg),
+            ...(effectiveReceiptSummary ? { gradeSummary: effectiveReceiptSummary } : {}),
           }
         : {}),
     });
@@ -1519,6 +1744,14 @@ export async function directSubmitMonitoringBatch(payload: any) {
     }
   }
 
+  let statusSelesaiUpdatedCount = 0;
+  if (isWithdrawalStage) {
+    statusSelesaiUpdatedCount = await syncStudentsCompletedPklStatusFallback({
+      nisList: results.map((r) => r.nis),
+      placementIds: results.map((r) => r.idPenempatan),
+    }).catch(() => 0);
+  }
+
   return {
     success: true,
     verifiedInSpreadsheet: Boolean(lastReceipt.verified) as boolean,
@@ -1526,6 +1759,7 @@ export async function directSubmitMonitoringBatch(payload: any) {
     savedAt: lastReceipt.savedAt || new Date().toISOString(),
     savedCount: results.length,
     gradeSyncedCount,
+    statusSelesaiUpdatedCount,
     dudiContactSynced,
     dudiContact:
       inputPemimpin || inputPic || inputTelpDudi || inputHariKerja || inputJamKerja
@@ -1538,7 +1772,9 @@ export async function directSubmitMonitoringBatch(payload: any) {
           }
         : undefined,
     results,
-    message: `Data ${stageStr} berhasil disimpan ke Cloud Server untuk ${results.length} siswa.`,
+    message: isWithdrawalStage
+      ? `Penarikan ${results.length} siswa tersimpan di Cloud Server & status diperbarui ke Selesai PKL.`
+      : `Data ${stageStr} berhasil disimpan ke Cloud Server untuk ${results.length} siswa.`,
   };
 }
 

@@ -355,20 +355,29 @@ export class GoogleDriveSheetService {
           chosenVal = out[header];
         }
       } else {
-        // Not explicitly in `updates`: prefer non-empty across aliases or raw header
-        const candidates = [header, ...aliases];
-        for (const keyName of candidates) {
-          const v = out[keyName];
-          if (v !== undefined && v !== null && String(v).trim() !== '') {
-            chosenVal = v;
-            break;
-          }
-        }
-        if (chosenVal === undefined) {
+        // Not explicitly in `updates`: if both canonical header and primary domain alias are explicitly `""`,
+        // preserve the cleared empty string rather than letting a secondary legacy alias resurrect it.
+        const primaryAlias = aliases[0];
+        if (
+          out[header] === '' &&
+          (!primaryAlias || out[primaryAlias] === '' || out[primaryAlias] === undefined)
+        ) {
+          chosenVal = '';
+        } else {
+          const candidates = [header, ...aliases];
           for (const keyName of candidates) {
-            if (out[keyName] !== undefined && out[keyName] !== null) {
-              chosenVal = out[keyName];
+            const v = out[keyName];
+            if (v !== undefined && v !== null && String(v).trim() !== '') {
+              chosenVal = v;
               break;
+            }
+          }
+          if (chosenVal === undefined) {
+            for (const keyName of candidates) {
+              if (out[keyName] !== undefined && out[keyName] !== null) {
+                chosenVal = out[keyName];
+                break;
+              }
             }
           }
         }
@@ -392,6 +401,9 @@ export class GoogleDriveSheetService {
           if (alias.includes('_')) {
             out[alias] = formatted;
           }
+        }
+        if (isFieldUpdated && aliases[0] && out[aliases[0]] === undefined) {
+          out[aliases[0]] = formatted;
         }
       }
     }
@@ -474,22 +486,32 @@ export class GoogleDriveSheetService {
     const cleanBase: Record<string, any> = { ...baseRecord };
     const updatedKeys = Object.keys(updates || {});
     const updatedNorms = new Set<string>();
+    const sheetHeaders = this.getHeadersForSheet(sheetName);
 
     for (const k of updatedKeys) {
-      updatedNorms.add(GoogleDriveSheetService.normalizeKey(k));
+      const normK = GoogleDriveSheetService.normalizeKey(k);
+      updatedNorms.add(normK);
       for (const [header, aliases] of Object.entries(GoogleDriveSheetService.FIELD_ALIASES)) {
         const effectiveAliases = this.getFieldAliases(sheetName, header);
         const forms = [header, ...effectiveAliases, ...aliases].map((f) =>
           GoogleDriveSheetService.normalizeKey(f)
         );
-        if (forms.includes(GoogleDriveSheetService.normalizeKey(k))) {
+        if (forms.includes(normK)) {
+          forms.forEach((f) => updatedNorms.add(f));
+        }
+      }
+      for (const header of sheetHeaders) {
+        const effectiveAliases = this.getFieldAliases(sheetName, header);
+        const forms = [header, ...effectiveAliases].map((f) =>
+          GoogleDriveSheetService.normalizeKey(f)
+        );
+        if (forms.includes(normK)) {
           forms.forEach((f) => updatedNorms.add(f));
         }
       }
       if (
         sheetName === 'Data_Perizinan_PKL' &&
-        (GoogleDriveSheetService.normalizeKey(k) === 'statusizinortu' ||
-          GoogleDriveSheetService.normalizeKey(k) === 'izin')
+        (normK === 'statusizinortu' || normK === 'izin')
       ) {
         updatedNorms.add('izin');
         updatedNorms.add('statusizinortu');

@@ -970,6 +970,10 @@ export class GoogleSheetClient {
     return this.transport.bootstrapAdminTables(this.getTransportContext(), forceFresh);
   }
 
+  public async fetchFreshBootstrapTables(tables: string[]): Promise<boolean> {
+    return this.transport.fetchFreshBootstrapTables(this.getTransportContext(), tables);
+  }
+
   public async fetchSheetData(
     sheetName: string,
     forceFresh: boolean = false,
@@ -990,6 +994,10 @@ export class GoogleSheetClient {
       mutatedId?: string;
       previousName?: string;
       nextName?: string;
+      previousNis?: string;
+      nextNis?: string;
+      previousCode?: string;
+      nextCode?: string;
     }
   ) {
     return this.transport.recalculateRelationsOnServer(

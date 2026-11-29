@@ -362,8 +362,13 @@ export const SHEET_DEPENDENTS_MAP: Record<string, string[]> = {
     'Monitoring_5_Tahap',
     'Nilai_Dan_Sertifikat',
   ],
+  Master_Kelas_Walas: [
+    'Master_Siswa_XI',
+    'Master_Jurusan',
+  ],
   Master_Jurusan: [
     'Master_Kelas_Walas',
+    'Master_Siswa_XI',
     'Data_Pengajuan_PKL',
     'Data_Perizinan_PKL',
     'data_plotting',
@@ -388,7 +393,7 @@ export const SHEET_DEPENDENTS_MAP: Record<string, string[]> = {
     'Monitoring_5_Tahap',
     'Log_Penerbitan_Surat',
   ],
-  Data_Pengajuan_PKL: ['Master_Jurusan'],
+  Data_Pengajuan_PKL: ['Master_Jurusan', 'Master_Siswa_XI'],
   data_plotting: [
     'Master_DUDI',
     'Master_Guru_Pendamping',

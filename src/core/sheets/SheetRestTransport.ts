@@ -204,7 +204,7 @@ export class SheetRestTransport {
 
       const res = await safeFetchJson(`/api/v1/bootstrap?${params.toString()}`, {
         method: 'GET',
-        timeoutMs: 26_000,
+        timeoutMs: 35_000,
         headers,
       });
 
@@ -273,6 +273,68 @@ export class SheetRestTransport {
       return await this.bootstrapPromise;
     } finally {
       this.bootstrapPromise = null;
+    }
+  }
+
+  /**
+   * Mengambil beberapa tabel sekaligus secara segar (fresh=1) dalam 1 roundtrip /api/v1/bootstrap
+   * agar audit & sinkronisasi tidak memicu badai request paralel ke Cloud Server.
+   */
+  public async fetchFreshBootstrapTables(
+    ctx: SheetTransportContext,
+    tables: string[]
+  ): Promise<boolean> {
+    const cleanTables = Array.from(new Set(tables.map((t) => String(t || '').trim()).filter(Boolean)));
+    if (cleanTables.length === 0 || !ctx.spreadsheetId || !ctx.isOnline) {
+      return false;
+    }
+    const bearerToken = await this.resolveAuthBearerToken();
+    if (!bearerToken) return false;
+
+    try {
+      const params = new URLSearchParams();
+      params.set('tables', cleanTables.join(','));
+      params.set('fresh', '1');
+      params.set('_ts', String(Date.now()));
+
+      const res = await safeFetchJson(`/api/v1/bootstrap?${params.toString()}`, {
+        method: 'GET',
+        timeoutMs: 35_000,
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${bearerToken}`,
+        },
+      });
+
+      const json = res.data;
+      if (!res.ok || !json?.success || !json?.tables || typeof json.tables !== 'object') {
+        return false;
+      }
+
+      const normalizer = GoogleDriveSheetService.getInstance();
+      const etagsMap: Record<string, string> = json.etags || {};
+      const updatedTables: string[] = [];
+
+      await Promise.all(
+        Object.entries(json.tables).map(async ([tableName, rawRows]) => {
+          if (!Array.isArray(rawRows)) return;
+          const normalized = normalizer.normalizeExternalRows(tableName, rawRows);
+          await this.snapshotCache.saveCachedSnapshot(
+            ctx.spreadsheetId,
+            ctx.activeYear,
+            tableName,
+            normalized,
+            etagsMap[tableName]
+          );
+          updatedTables.push(tableName);
+        })
+      );
+      if (updatedTables.length > 0) {
+        this.snapshotCache.notifyBootstrapUpdated(updatedTables);
+      }
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -669,6 +731,10 @@ export class SheetRestTransport {
       mutatedId?: string;
       previousName?: string;
       nextName?: string;
+      previousNis?: string;
+      nextNis?: string;
+      previousCode?: string;
+      nextCode?: string;
     }
   ): Promise<{
     handledByServer: boolean;
@@ -678,6 +744,7 @@ export class SheetRestTransport {
       updatedGuru: number;
       updatedJurusan: number;
       updatedKelas: number;
+      updatedTables?: string[];
       formulasApplied?: boolean;
     };
   }> {
@@ -687,7 +754,7 @@ export class SheetRestTransport {
     try {
       const { ok, data: json } = await safeFetchJson('/api/v1/relations/recalculate', {
         method: 'POST',
-        timeoutMs: 25_000,
+        timeoutMs: 35_000,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${bearerToken}`,
@@ -696,14 +763,28 @@ export class SheetRestTransport {
       });
 
       if (ok && json?.success && json?.summary) {
-        const s = json.summary;
+        const s = json.summary as {
+          updatedPlacements?: number;
+          updatedDudi?: number;
+          updatedGuru?: number;
+          updatedJurusan?: number;
+          updatedKelas?: number;
+          updatedTables?: string[];
+        };
         const totalChanges =
           (s.updatedPlacements || 0) +
           (s.updatedDudi || 0) +
           (s.updatedGuru || 0) +
           (s.updatedJurusan || 0) +
           (s.updatedKelas || 0);
-        if (scope === 'all' || totalChanges > 0) {
+
+        if (scope === 'all') {
+          this.snapshotCache.invalidateClientSheetCache(ctx.spreadsheetId, ctx.activeYear, undefined);
+        } else if (Array.isArray(s.updatedTables) && s.updatedTables.length > 0) {
+          for (const tbl of s.updatedTables) {
+            this.snapshotCache.invalidateClientSheetCache(ctx.spreadsheetId, ctx.activeYear, tbl);
+          }
+        } else if (totalChanges > 0) {
           this.snapshotCache.invalidateClientSheetCache(ctx.spreadsheetId, ctx.activeYear, undefined);
         }
         return { handledByServer: true, summary: json.summary };

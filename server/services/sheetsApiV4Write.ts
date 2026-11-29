@@ -290,7 +290,7 @@ function findRowIndexById(
   const namaWanted = String(
     (rowObj && (rowObj.Nama_Siswa || rowObj.namaSiswa || rowObj.Nama_Lengkap || rowObj.Nama_DUDI)) || ''
   ).trim();
-  if (namaWanted && namaColIdx !== -1 && (rowNumHint >= 2 || !cleanId)) {
+  if (namaWanted && namaColIdx !== -1 && !cleanId) {
     for (let r4 = 1; r4 < values.length; r4++) {
       if (String(values[r4]?.[namaColIdx] ?? '').trim().toLowerCase() === namaWanted.toLowerCase()) {
         return r4;
@@ -327,11 +327,13 @@ function getNextRowInColA(values: any[][]): number {
 async function withSheetWriteLock<T>(lockKey: string, task: () => Promise<T>): Promise<T> {
   const prev = writeMutexChains.get(lockKey) || Promise.resolve();
   const next = prev.catch(() => undefined).then(task);
-  const tracked = next.finally(() => {
-    if (writeMutexChains.get(lockKey) === tracked) {
-      writeMutexChains.delete(lockKey);
-    }
-  });
+  const tracked = next
+    .catch(() => undefined)
+    .finally(() => {
+      if (writeMutexChains.get(lockKey) === tracked) {
+        writeMutexChains.delete(lockKey);
+      }
+    });
   writeMutexChains.set(lockKey, tracked);
   return next;
 }
@@ -503,7 +505,7 @@ async function batchUpdateValueRanges(
         data,
       }),
     },
-    { timeoutMs: 12_000, retries: 2, baseDelayMs: 250 }
+    { timeoutMs: SHEETS_API_TIMEOUT_MS, retries: 2, baseDelayMs: 250 }
   );
 
   if (res.status === 401) {
@@ -581,7 +583,7 @@ async function deleteRowsViaBatchUpdate(
       },
       body: JSON.stringify({ requests }),
     },
-    { timeoutMs: 12_000, retries: 2, baseDelayMs: 250 }
+    { timeoutMs: SHEETS_API_TIMEOUT_MS, retries: 2, baseDelayMs: 250 }
   );
 
   if (res.status === 401) {
@@ -626,7 +628,7 @@ async function atomicAppendColAReserveRows(
           values: colAValues.map((v) => [v]),
         }),
       },
-      12_000
+      SHEETS_API_TIMEOUT_MS
     );
 
     if (res.status === 429 && attempt < 2) {

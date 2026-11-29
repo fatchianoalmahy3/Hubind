@@ -201,7 +201,32 @@ export default function App() {
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [globalSyncing, setGlobalSyncing] = useState(false);
   const [refreshState, setRefreshState] = useState(0);
+  const [moduleDrillFilter, setModuleDrillFilter] = useState<{
+    targetModuleId: string;
+    filter?: Record<string, any>;
+    search?: string;
+    nonce: number;
+  } | null>(null);
   const { requiresMobileInstallGate } = usePWAInstall();
+
+  const handleNavigateModuleWithFilter = useCallback(
+    (targetModuleId: string, opts?: { filter?: Record<string, any>; search?: string }) => {
+      if (!isModuleAllowedForRole(targetModuleId, userRole)) return;
+      setModuleDrillFilter({
+        targetModuleId,
+        filter: opts?.filter,
+        search: opts?.search,
+        nonce: Date.now(),
+      });
+      setCurrentModule(targetModuleId);
+    },
+    [userRole]
+  );
+
+  const handleSelectModule = useCallback((moduleId: string) => {
+    setModuleDrillFilter(null);
+    setCurrentModule(moduleId);
+  }, []);
 
   const googleClient = GoogleSheetClient.getInstance();
   const [configSnapshot, setConfigSnapshot] = useState(() => googleClient.getConfig());
@@ -744,6 +769,22 @@ export default function App() {
           repository={entry.getRepository()}
           userRole={userRole}
           currentUser={currentUser}
+          initialFilter={
+            moduleDrillFilter && moduleDrillFilter.targetModuleId === entry.id
+              ? moduleDrillFilter.filter
+              : undefined
+          }
+          initialSearch={
+            moduleDrillFilter && moduleDrillFilter.targetModuleId === entry.id
+              ? moduleDrillFilter.search
+              : undefined
+          }
+          initialQueryNonce={
+            moduleDrillFilter && moduleDrillFilter.targetModuleId === entry.id
+              ? moduleDrillFilter.nonce
+              : 0
+          }
+          onNavigateModuleWithFilter={handleNavigateModuleWithFilter}
           onOpenDocsForStudent={
             entry.docShortcutModule
               ? () => setCurrentModule(entry.docShortcutModule!)
@@ -830,7 +871,7 @@ export default function App() {
           <div className="flex-1 min-h-0 flex overflow-hidden">
             <Sidebar
               currentModule={currentModule}
-              onSelectModule={setCurrentModule}
+              onSelectModule={handleSelectModule}
               userRole={userRole}
               onOpenSimulator={() => setIsSimulatorOpen(true)}
               onOpenDocs={() => {

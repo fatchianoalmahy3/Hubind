@@ -25,16 +25,22 @@ import {
 import { getTodayWibIsoDate } from '../../core/utils/dateHelpers';
 import {
   DEFAULT_DRAFT,
+  DEFAULT_WITHDRAWAL_DRAFT,
   DEFAULT_WORKSHOP_DRAFT,
   getStudentKey,
   isDudiContactIncomplete,
   type GradeScoresDraft,
   type MonitoringSaveReceipt,
   type StudentStageDraft,
+  type WithdrawalSharedDraft,
   type WorkshopStageDraft,
 } from './types';
 
 import type { PendingStageEditConfirm } from './StageEditConfirmModal';
+import type {
+  IncompleteBatchStudentItem,
+  PendingBatchValidationPopup,
+} from './BatchValidationPopupModal';
 
 const PETUGAS_CACHE_KEY = 'hubin_petugas_cache';
 const PETUGAS_DUDI_CACHE_KEY = 'hubin_petugas_dudi_cache';
@@ -61,6 +67,7 @@ interface StoredDudiDraftCache {
   timestamp: number;
   draftsByKey?: Record<string, StudentStageDraft>;
   workshopDraftsByStage?: Record<number, WorkshopStageDraft>;
+  withdrawalDraft?: WithdrawalSharedDraft;
   batchSelectedKeysByStage?: Record<number, string[]>;
   deliveryTtdByKey?: Record<string, string>;
   deliveryCatatan?: string;
@@ -101,6 +108,8 @@ function hasUnsavedStudentDraftContent(d?: Partial<StudentStageDraft> | null): b
       d.aktivitasDp ||
       d.aktivitasMt ||
       d.aktivitasKrt ||
+      d.jurnalStatus ||
+      d.sertifikatStatus ||
       d.ttdSiswa ||
       d.nilaiPklMuncul !== null ||
       (d.catatanPerkembangan && d.catatanPerkembangan.trim().length > 0)
@@ -174,6 +183,11 @@ function hasFilledWorkshopData(w?: WorkshopStageDraft | null): boolean {
   return hasComp || hasBengkel;
 }
 
+function hasFilledWithdrawalData(w?: Partial<WithdrawalSharedDraft> | null): boolean {
+  if (!w) return false;
+  return Boolean(w.serahTerimaConfirmed || w.rekomendasiKemitraan);
+}
+
 export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
   const isOnline = useOnlineStatus();
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
@@ -210,6 +224,9 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
   const [workshopDraftsByStage, setWorkshopDraftsByStage] = useState<
     Record<number, WorkshopStageDraft>
   >({});
+  const [withdrawalDraft, setWithdrawalDraft] = useState<WithdrawalSharedDraft>(
+    DEFAULT_WITHDRAWAL_DRAFT
+  );
   const [batchSelectedKeysByStage, setBatchSelectedKeysByStage] = useState<
     Record<number, string[]>
   >({});
@@ -258,6 +275,9 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
   // Protected Edit State for already-submitted monitoring stages (1-8)
   const [editUnlockedKeys, setEditUnlockedKeys] = useState<Record<string, boolean>>({});
   const [pendingEditConfirm, setPendingEditConfirm] = useState<PendingStageEditConfirm | null>(null);
+  const [activeFocusStudentKey, setActiveFocusStudentKey] = useState<string | null>(null);
+  const [pendingBatchValidationPopup, setPendingBatchValidationPopup] =
+    useState<PendingBatchValidationPopup | null>(null);
 
   const activeTeacherKeyRef = useRef('');
   const activeDudiKeyRef = useRef('');
@@ -502,6 +522,8 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     setSaveReceipt(null);
     setEditUnlockedKeys({});
     setPendingEditConfirm(null);
+    setActiveFocusStudentKey(null);
+    setPendingBatchValidationPopup(null);
     setCurrentStep(3);
     setLoadingStudents(true);
     setStudentsError('');
@@ -512,6 +534,7 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     setStageByStudent({});
     setDraftsByKey({});
     setWorkshopDraftsByStage({});
+    setWithdrawalDraft(DEFAULT_WITHDRAWAL_DRAFT);
     setBatchSelectedKeysByStage({});
     setEditingGradeByStudent({});
     setGradeEditDrafts({});
@@ -555,6 +578,7 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
       const initStages: Record<string, number> = {};
       const initDrafts: Record<string, StudentStageDraft> = {};
       const initWorkshops: Record<number, WorkshopStageDraft> = {};
+      const initWithdrawal: WithdrawalSharedDraft = { ...DEFAULT_WITHDRAWAL_DRAFT };
 
       students.forEach((stu: any, idx: number) => {
         const stuKey = getStudentKey(stu, idx);
@@ -580,9 +604,23 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
               aktivitasDp: log?.aktivitasDp || '',
               aktivitasMt: log?.aktivitasMt || '',
               aktivitasKrt: log?.aktivitasKrt || '',
+              jurnalStatus: log?.penarikanMeta?.jurnalStatus || '',
+              sertifikatStatus: log?.penarikanMeta?.sertifikatStatus || '',
               ttdSiswa: String(log?.ttdSiswa || ''),
               catatanPerkembangan: String(log?.catatan || ''),
             };
+
+            if (stNum === 8 && log?.penarikanMeta) {
+              if (!initWithdrawal.serahTerimaConfirmed && log.penarikanMeta.serahTerimaConfirmed) {
+                initWithdrawal.serahTerimaConfirmed = true;
+              }
+              if (
+                !initWithdrawal.rekomendasiKemitraan &&
+                log.penarikanMeta.rekomendasiKemitraan
+              ) {
+                initWithdrawal.rekomendasiKemitraan = log.penarikanMeta.rekomendasiKemitraan;
+              }
+            }
 
             const candidateWorkshop = normalizeWorkshopDraft({
               kompetensiList: Array.isArray(log?.kompetensiList) ? log.kompetensiList : [],
@@ -658,6 +696,7 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
         setStageByStudent((prev) => ({ ...initStages, ...prev }));
         setDraftsByKey((prev) => ({ ...initDrafts, ...prev }));
         setWorkshopDraftsByStage((prev) => ({ ...initWorkshops, ...prev }));
+        setWithdrawalDraft((prev) => (hasFilledWithdrawalData(prev) ? prev : initWithdrawal));
         setBatchSelectedKeysByStage((prev) => ({ ...initBatchSelectedByStage, ...prev }));
       } else {
         const draftSessionKey = buildDraftSessionKey(effectivePetugasId, dudi);
@@ -698,6 +737,15 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
           });
         }
 
+        const mergedWithdrawal: WithdrawalSharedDraft = hasFilledWithdrawalData(initWithdrawal)
+          ? initWithdrawal
+          : hasFilledWithdrawalData(savedDraftCache?.withdrawalDraft)
+          ? {
+              ...DEFAULT_WITHDRAWAL_DRAFT,
+              ...savedDraftCache!.withdrawalDraft,
+            }
+          : { ...DEFAULT_WITHDRAWAL_DRAFT };
+
         const mergedBatchByStage: Record<number, string[]> = { ...initBatchSelectedByStage };
         if (
           savedDraftCache?.batchSelectedKeysByStage &&
@@ -718,6 +766,7 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
         setStageByStudent(initStages);
         setDraftsByKey(mergedDrafts);
         setWorkshopDraftsByStage(mergedWorkshops);
+        setWithdrawalDraft(mergedWithdrawal);
         setBatchSelectedKeysByStage(mergedBatchByStage);
 
         const firstPendingIdx = students.findIndex((stu, idx) => {
@@ -1205,7 +1254,23 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     });
   };
 
+  const updateWithdrawalDraft = (patch: Partial<WithdrawalSharedDraft>) => {
+    if (!selectedDudi || isStageReadOnly) return;
+    setFormError('');
+    setWithdrawalDraft((prev) => ({
+      ...prev,
+      ...patch,
+    }));
+  };
+
   const applyStandardStudentChecklistFor = (stuKey: string) => {
+    if (activeStageNum === 8) {
+      updateStudentDraftFor(stuKey, {
+        jurnalStatus: 'Sudah Disahkan',
+        sertifikatStatus: 'Sudah Diterima',
+      });
+      return;
+    }
     updateStudentDraftFor(stuKey, {
       bukuLaporan: 'SDH',
       aktivitasDp: 'Baik',
@@ -1264,24 +1329,34 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
         [activeStageNum]: targetKeys,
       }));
     }
+    const isWithdrawalStage = activeStageNum === 8;
     setDraftsByKey((prev) => {
       const next = { ...prev };
       targetKeys.forEach((stuKey) => {
         const draftKey = `${stuKey}::${activeStageNum}`;
         next[draftKey] = {
           ...(next[draftKey] || DEFAULT_DRAFT),
-          bukuLaporan: 'SDH',
-          aktivitasDp: 'Baik',
-          aktivitasMt: 'Baik',
-          aktivitasKrt: 'Baik',
+          ...(isWithdrawalStage
+            ? {
+                jurnalStatus: 'Sudah Disahkan',
+                sertifikatStatus: 'Sudah Diterima',
+              }
+            : {
+                bukuLaporan: 'SDH',
+                aktivitasDp: 'Baik',
+                aktivitasMt: 'Baik',
+                aktivitasKrt: 'Baik',
+              }),
         };
       });
       return next;
     });
     ToastManager.getInstance().show(
-      'Checklist Massal Diterapkan',
+      isWithdrawalStage ? 'Berkas Akhir Massal Diterapkan' : 'Checklist Massal Diterapkan',
       'success',
-      `${targetKeys.length} siswa diisi Buku Laporan: Sudah Dikerjakan & Sikap: Baik.`
+      isWithdrawalStage
+        ? `${targetKeys.length} siswa diisi Jurnal: Sudah Disahkan & Sertifikat: Sudah Diterima.`
+        : `${targetKeys.length} siswa diisi Buku Laporan: Sudah Dikerjakan & Sikap: Baik.`
     );
   };
 
@@ -1386,6 +1461,8 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     }
 
     setFormError('');
+    setActiveFocusStudentKey(null);
+    setPendingBatchValidationPopup(null);
     setSelectedDudiStage(stageNum);
   };
 
@@ -1408,9 +1485,13 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
       return;
     }
     const targetStage = pendingEditConfirm.stageNum;
+    const unlockedStuKey = pendingEditConfirm.studentKey;
     setPendingEditConfirm(null);
     setFormError('');
     setSelectedDudiStage(targetStage);
+    if (targetStage >= 2 && unlockedStuKey) {
+      setActiveFocusStudentKey(unlockedStuKey);
+    }
   };
 
   const confirmStageEditUnlock = () => {
@@ -1431,6 +1512,7 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
           [targetStage]: [...curr, unlockedStuKey],
         };
       });
+      setActiveFocusStudentKey(unlockedStuKey);
     }
     setPendingEditConfirm(null);
     setFormError('');
@@ -1863,7 +1945,7 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     }
   };
 
-  const handleSaveBatchSupervision = async () => {
+  const handleSaveBatchSupervision = async (options?: { allowPartialUnchecked?: boolean }) => {
     if (!selectedDudi) return;
     setFormError('');
 
@@ -1899,69 +1981,84 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
       return;
     }
 
+    const isWithdrawalStage = activeStageNum === 8;
+    let filledKompetensi: string[] = [];
+
     // Validate Blok 1 (1x Per DUDI)
-    const filledKompetensi = activeWorkshopDraft.kompetensiList
-      .map((k) => k.trim())
-      .filter(Boolean);
-    if (filledKompetensi.length < 2) {
-      reportValidationError(
-        'Harap isikan minimal 2 baris Kompetensi yang didapat pada Blok 1 (Bengkel DUDI).'
-      );
-      return;
-    }
+    if (isWithdrawalStage) {
+      if (!withdrawalDraft.serahTerimaConfirmed) {
+        reportValidationError(
+          'Harap centang konfirmasi serah terima & penarikan siswa dengan pihak DUDI.'
+        );
+        return;
+      }
+      if (!withdrawalDraft.rekomendasiKemitraan) {
+        reportValidationError(
+          'Harap pilih status Rekomendasi Kemitraan DUDI untuk angkatan berikutnya.'
+        );
+        return;
+      }
+    } else {
+      filledKompetensi = activeWorkshopDraft.kompetensiList
+        .map((k) => k.trim())
+        .filter(Boolean);
+      if (filledKompetensi.length < 2) {
+        reportValidationError(
+          'Harap isikan minimal 2 baris Kompetensi yang didapat pada bagian Bengkel DUDI.'
+        );
+        return;
+      }
 
-    const kb = activeWorkshopDraft.kondisiBengkel;
-    if (!kb.volumePekerjaan || !kb.relevansiPekerjaan || !kb.kenyamanan || !kb.kelayakan) {
-      reportValidationError(
-        'Harap lengkapi seluruh pilihan Kondisi & Kelayakan Bengkel pada Blok 1.'
-      );
-      return;
-    }
-
-    // Collect selected editable students for Blok 2
-    const selectedBatchItems = editableBatchStudentsWithKey.filter(({ stuKey }) =>
-      batchSelectedKeys.includes(stuKey)
-    );
-    if (selectedBatchItems.length === 0) {
-      reportValidationError(
-        'Pilih minimal 1 siswa pada Blok 2 yang akan disimpan untuk tahap monitoring ini.'
-      );
-      return;
+      const kb = activeWorkshopDraft.kondisiBengkel;
+      if (!kb.volumePekerjaan || !kb.relevansiPekerjaan || !kb.kenyamanan || !kb.kelayakan) {
+        reportValidationError(
+          'Harap lengkapi seluruh pilihan Kondisi & Kelayakan Bengkel terlebih dahulu.'
+        );
+        return;
+      }
     }
 
     const stageLabel = getStageValueByNumber(activeStageNum);
     const requireStudentSignature = stageControl.requireStudentSignature === true;
 
-    for (const { stu, stuKey } of selectedBatchItems) {
+    const getMissingLabels = (stu: any, stuKey: string): string[] => {
       const stuDraft: StudentStageDraft =
         draftsByKey[`${stuKey}::${activeStageNum}`] || DEFAULT_DRAFT;
       const stuPol: ResolvedMonitoringStagePolicy =
         stu.stagePolicy || resolveMonitoringStagePolicy(stageControl, stu.jurusan);
+      const missing: string[] = [];
 
       if (
         requireStudentSignature &&
         (!stuDraft.ttdSiswa || !stuDraft.ttdSiswa.startsWith('svgpath:'))
       ) {
-        reportValidationError(
-          `Tanda Tangan Siswa (${stu.nama}) wajib diisi sebelum menyimpan.`
-        );
-        return;
+        missing.push('Tanda Tangan Siswa');
+      }
+
+      if (isWithdrawalStage) {
+        if (!stuDraft.jurnalStatus || !stuDraft.sertifikatStatus) {
+          missing.push('Kelengkapan Berkas Akhir');
+        }
+        if (!stu.hasSubmittedGrades) {
+          const scores = [
+            stuDraft.nilaiK3lh,
+            stuDraft.nilaiSoftskill,
+            stuDraft.nilaiKompetensiTeknis,
+            stuDraft.nilaiAlurBisnis,
+          ];
+          if (scores.some((s) => !Number.isFinite(s) || s < 1 || s > 100)) {
+            missing.push('Nilai Final PKL (1–100)');
+          }
+        }
+        return missing;
       }
 
       if (!stuDraft.bukuLaporan) {
-        reportValidationError(
-          `Harap pilih Ceklist Buku Laporan (Belum Selesai, Sudah Dikerjakan, atau Tidak Mengerjakan) untuk ${stu.nama}.`
-        );
-        return;
+        missing.push('Buku Laporan');
       }
-
       if (!stuDraft.aktivitasDp || !stuDraft.aktivitasMt || !stuDraft.aktivitasKrt) {
-        reportValidationError(
-          `Harap lengkapi Ceklist Aktivitas & Sikap (Kedisiplinan, Motivasi, dan Kreativitas) untuk ${stu.nama}.`
-        );
-        return;
+        missing.push('Aktivitas & Sikap');
       }
-
       const stuHasGrade = Boolean(stu.hasSubmittedGrades);
       const stuCanGrade = !stuHasGrade && activeStageNum >= stuPol.gradeStage;
       if (
@@ -1969,13 +2066,8 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
         !stuHasGrade &&
         stuDraft.nilaiPklMuncul === null
       ) {
-        reportValidationError(
-          `Pada ${stageLabel}, silakan pilih apakah nilai PKL untuk ${stu.nama} sudah muncul ("Ya, Sudah Muncul" atau "Belum Muncul").`
-        );
-        return;
-      }
-
-      if (stuCanGrade && stuDraft.nilaiPklMuncul === true) {
+        missing.push('Status Nilai PKL');
+      } else if (stuCanGrade && stuDraft.nilaiPklMuncul === true) {
         const scores = [
           stuDraft.nilaiK3lh,
           stuDraft.nilaiSoftskill,
@@ -1983,12 +2075,85 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
           stuDraft.nilaiAlurBisnis,
         ];
         if (scores.some((s) => !Number.isFinite(s) || s < 1 || s > 100)) {
-          reportValidationError(
-            `Keempat kategori nilai PKL (1 – 100) untuk ${stu.nama} wajib diisi lengkap.`
-          );
-          return;
+          missing.push('Nilai PKL (1–100)');
         }
       }
+      return missing;
+    };
+
+    const selectedBatchItems = editableBatchStudentsWithKey.filter(({ stuKey }) =>
+      batchSelectedKeys.includes(stuKey)
+    );
+    const incompleteCheckedItems: IncompleteBatchStudentItem[] = [];
+    let readyCheckedCount = 0;
+
+    for (const { stu, stuKey } of selectedBatchItems) {
+      const missingLabels = getMissingLabels(stu, stuKey);
+      if (missingLabels.length > 0) {
+        incompleteCheckedItems.push({
+          stuKey,
+          nama: stu.nama,
+          nis: stu.nis,
+          kelas: stu.kelas || '-',
+          missingLabels,
+          isUncheckedPending: false,
+        });
+      } else {
+        readyCheckedCount++;
+      }
+    }
+
+    const uncheckedPendingItems: IncompleteBatchStudentItem[] = [];
+    for (const { stu, stuKey } of editableBatchStudentsWithKey) {
+      if (batchSelectedKeys.includes(stuKey)) continue;
+      const comp: number[] = Array.isArray(stu.completedStages) ? stu.completedStages : [];
+      if (comp.includes(activeStageNum)) continue;
+      const missingLabels = getMissingLabels(stu, stuKey);
+      uncheckedPendingItems.push({
+        stuKey,
+        nama: stu.nama,
+        nis: stu.nis,
+        kelas: stu.kelas || '-',
+        missingLabels: missingLabels.length > 0 ? missingLabels : ['Belum dipilih & diisi'],
+        isUncheckedPending: true,
+      });
+    }
+
+    if (incompleteCheckedItems.length > 0) {
+      setPendingBatchValidationPopup({
+        stageNum: activeStageNum,
+        stageLabel,
+        hasIncompleteChecked: true,
+        items: [...incompleteCheckedItems, ...uncheckedPendingItems],
+        readyCount: readyCheckedCount,
+      });
+      return;
+    }
+
+    if (selectedBatchItems.length === 0) {
+      if (uncheckedPendingItems.length > 0) {
+        setPendingBatchValidationPopup({
+          stageNum: activeStageNum,
+          stageLabel,
+          hasIncompleteChecked: false,
+          items: uncheckedPendingItems,
+          readyCount: 0,
+        });
+        return;
+      }
+      reportValidationError('Pilih minimal 1 siswa yang akan disimpan untuk tahap monitoring ini.');
+      return;
+    }
+
+    if (!options?.allowPartialUnchecked && uncheckedPendingItems.length > 0) {
+      setPendingBatchValidationPopup({
+        stageNum: activeStageNum,
+        stageLabel,
+        hasIncompleteChecked: false,
+        items: uncheckedPendingItems,
+        readyCount: readyCheckedCount,
+      });
+      return;
     }
 
     if (!isOnline) {
@@ -2010,10 +2175,11 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
           draftsByKey[`${stuKey}::${activeStageNum}`] || DEFAULT_DRAFT;
         const stuPol: ResolvedMonitoringStagePolicy =
           stu.stagePolicy || resolveMonitoringStagePolicy(stageControl, stu.jurusan);
-        const shouldSubmitGrades =
-          !stu.hasSubmittedGrades &&
-          activeStageNum >= stuPol.gradeStage &&
-          stuDraft.nilaiPklMuncul === true;
+        const shouldSubmitGrades = isWithdrawalStage
+          ? !stu.hasSubmittedGrades
+          : !stu.hasSubmittedGrades &&
+            activeStageNum >= stuPol.gradeStage &&
+            stuDraft.nilaiPklMuncul === true;
         const avg = shouldSubmitGrades
           ? calculateEqualWeightedAverage(
               stuDraft.nilaiK3lh,
@@ -2031,13 +2197,19 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
           nama_siswa: stu.nama,
           kelas: stu.kelas || '-',
           jurusan: stu.jurusan || '',
-          sakit: stuDraft.sakit,
-          izin: stuDraft.izin,
-          alpha: stuDraft.alpha,
-          buku_laporan: stuDraft.bukuLaporan,
-          aktivitas_dp: stuDraft.aktivitasDp,
-          aktivitas_mt: stuDraft.aktivitasMt,
-          aktivitas_krt: stuDraft.aktivitasKrt,
+          sakit: isWithdrawalStage ? 0 : stuDraft.sakit,
+          izin: isWithdrawalStage ? 0 : stuDraft.izin,
+          alpha: isWithdrawalStage ? 0 : stuDraft.alpha,
+          buku_laporan: isWithdrawalStage ? '' : stuDraft.bukuLaporan,
+          aktivitas_dp: isWithdrawalStage ? '' : stuDraft.aktivitasDp,
+          aktivitas_mt: isWithdrawalStage ? '' : stuDraft.aktivitasMt,
+          aktivitas_krt: isWithdrawalStage ? '' : stuDraft.aktivitasKrt,
+          ...(isWithdrawalStage
+            ? {
+                jurnal_status: stuDraft.jurnalStatus,
+                sertifikat_status: stuDraft.sertifikatStatus,
+              }
+            : {}),
           ttd_siswa: stuDraft.ttdSiswa,
           nilai_pkl_muncul: shouldSubmitGrades,
           nilai_k3lh: shouldSubmitGrades ? stuDraft.nilaiK3lh : undefined,
@@ -2058,8 +2230,16 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
         guru_pembimbing: selectedPetugasNama,
         tahap_monitoring: stageLabel,
         tanggal: todayWib,
-        kompetensi_siswa: filledKompetensi,
-        kondisi_bengkel: activeWorkshopDraft.kondisiBengkel,
+        kompetensi_siswa: isWithdrawalStage ? [] : filledKompetensi,
+        kondisi_bengkel: isWithdrawalStage
+          ? { ...EMPTY_KONDISI_BENGKEL }
+          : activeWorkshopDraft.kondisiBengkel,
+        ...(isWithdrawalStage
+          ? {
+              penarikan_confirmed: withdrawalDraft.serahTerimaConfirmed,
+              rekomendasi_kemitraan: withdrawalDraft.rekomendasiKemitraan,
+            }
+          : {}),
         ...(shouldSendDudiContact
           ? {
               dudi_contact_submitted: true,
@@ -2128,15 +2308,27 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
                 monitoringId: savedMonId,
                 stageNum: activeStageNum,
                 tahap: stageLabel,
-                sakit: stuDraft.sakit,
-                izin: stuDraft.izin,
-                alpha: stuDraft.alpha,
-                bukuLaporan: stuDraft.bukuLaporan,
-                aktivitasDp: stuDraft.aktivitasDp,
-                aktivitasMt: stuDraft.aktivitasMt,
-                aktivitasKrt: stuDraft.aktivitasKrt,
-                kompetensiList: filledKompetensi,
-                kondisiBengkel: { ...activeWorkshopDraft.kondisiBengkel },
+                sakit: isWithdrawalStage ? 0 : stuDraft.sakit,
+                izin: isWithdrawalStage ? 0 : stuDraft.izin,
+                alpha: isWithdrawalStage ? 0 : stuDraft.alpha,
+                bukuLaporan: isWithdrawalStage ? '' : stuDraft.bukuLaporan,
+                aktivitasDp: isWithdrawalStage ? '' : stuDraft.aktivitasDp,
+                aktivitasMt: isWithdrawalStage ? '' : stuDraft.aktivitasMt,
+                aktivitasKrt: isWithdrawalStage ? '' : stuDraft.aktivitasKrt,
+                kompetensiList: isWithdrawalStage ? [] : filledKompetensi,
+                kondisiBengkel: isWithdrawalStage
+                  ? { ...EMPTY_KONDISI_BENGKEL }
+                  : { ...activeWorkshopDraft.kondisiBengkel },
+                ...(isWithdrawalStage
+                  ? {
+                      penarikanMeta: {
+                        serahTerimaConfirmed: withdrawalDraft.serahTerimaConfirmed,
+                        rekomendasiKemitraan: withdrawalDraft.rekomendasiKemitraan || undefined,
+                        jurnalStatus: stuDraft.jurnalStatus || undefined,
+                        sertifikatStatus: stuDraft.sertifikatStatus || undefined,
+                      },
+                    }
+                  : {}),
                 ttdSiswa: stuDraft.ttdSiswa,
                 catatan: stuDraft.catatanPerkembangan,
                 tanggal: todayWib,
@@ -2155,6 +2347,12 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
 
             return {
               ...stu,
+              ...(isWithdrawalStage
+                ? {
+                    statusPenempatan: 'Selesai PKL',
+                    statusPKL: 'Selesai PKL',
+                  }
+                : {}),
               completedStages: nextCompleted,
               recommendedStage: nextRec,
               hasSubmittedGrades: stu.hasSubmittedGrades || hasGradeInRes,
@@ -2207,7 +2405,9 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
           alpha: studentPayloads[0]?.alpha ?? 0,
           bukuLaporan: studentPayloads[0]?.buku_laporan || '',
           ttdSigned: requireStudentSignature,
-          isMonitoringBatch: true,
+          isMonitoringBatch: !isWithdrawalStage,
+          isWithdrawalBatch: isWithdrawalStage,
+          statusSelesaiUpdatedCount: res.statusSelesaiUpdatedCount,
           savedStudents: (res.results || []).map((r) => ({
             nama: r.namaSiswa,
             nis: r.nis,
@@ -2215,6 +2415,8 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
             izin: r.izin,
             alpha: r.alpha,
             bukuLaporan: r.bukuLaporan,
+            jurnalStatus: r.jurnalStatus,
+            sertifikatStatus: r.sertifikatStatus,
             gradeAvg: r.gradeAvg,
             gradePredikat: r.gradePredikat,
           })),
@@ -2245,6 +2447,51 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     await handleSaveBatchSupervision();
   };
 
+  const openStudentFocus = (stuKey: string) => {
+    if (!stuKey) return;
+    setFormError('');
+    setActiveFocusStudentKey(stuKey);
+  };
+
+  const openStudentFocusByIndex = (studentIdx: number) => {
+    selectStudentIndex(studentIdx);
+    const targetStu = dudiStudents[studentIdx];
+    if (targetStu && activeStageNum >= 2) {
+      setActiveFocusStudentKey(getStudentKey(targetStu, studentIdx));
+    }
+  };
+
+  const closeStudentFocus = () => {
+    setActiveFocusStudentKey(null);
+  };
+
+  const redirectFromValidationPopup = (stuKey: string) => {
+    setPendingBatchValidationPopup(null);
+    setFormError('');
+    if (!stuKey) return;
+    const isEditableTarget = editableBatchStudentsWithKey.some((x) => x.stuKey === stuKey);
+    if (isEditableTarget) {
+      setBatchSelectedKeysByStage((prev) => {
+        const curr = prev[activeStageNum] ?? batchSelectedKeys;
+        if (curr.includes(stuKey)) return prev;
+        return {
+          ...prev,
+          [activeStageNum]: [...curr, stuKey],
+        };
+      });
+    }
+    setActiveFocusStudentKey(stuKey);
+  };
+
+  const proceedSavePartialFromPopup = () => {
+    setPendingBatchValidationPopup(null);
+    void handleSaveBatchSupervision({ allowPartialUnchecked: true });
+  };
+
+  const dismissBatchValidationPopup = () => {
+    setPendingBatchValidationPopup(null);
+  };
+
   const handleContinueAfterSave = (
     action: 'next' | 'stay' | 'close',
     closePortal?: () => void
@@ -2254,6 +2501,8 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     const isDeliveryBatch = Boolean(saveReceipt?.isDeliveryBatch);
     const isMonitoringBatch = Boolean(saveReceipt?.isMonitoringBatch);
     setSaveReceipt(null);
+    setActiveFocusStudentKey(null);
+    setPendingBatchValidationPopup(null);
     if (action === 'next') {
       if (isDeliveryBatch) {
         const nextStage = dudiStagePolicy.enabledStages.find((n: number) => n > 1) ?? 2;
@@ -2299,6 +2548,8 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     removePortalSessionKey(PETUGAS_DUDI_CACHE_KEY);
     setDudiPopupOpen(false);
     setPendingEditConfirm(null);
+    setPendingBatchValidationPopup(null);
+    setActiveFocusStudentKey(null);
     setEditUnlockedKeys({});
     setSelectedDudi(null);
     setDudiStudents([]);
@@ -2335,6 +2586,7 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
         timestamp: Date.now(),
         draftsByKey: dirtyDrafts,
         workshopDraftsByStage: dirtyWorkshops,
+        ...(hasFilledWithdrawalData(withdrawalDraft) ? { withdrawalDraft } : {}),
         batchSelectedKeysByStage,
         deliveryTtdByKey,
         deliveryCatatan,
@@ -2352,6 +2604,7 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     dudiStudents,
     draftsByKey,
     workshopDraftsByStage,
+    withdrawalDraft,
     batchSelectedKeysByStage,
     deliveryTtdByKey,
     deliveryCatatan,
@@ -2372,6 +2625,8 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     setShowComplianceNotice(false);
     setSaveReceipt(null);
     setPendingEditConfirm(null);
+    setPendingBatchValidationPopup(null);
+    setActiveFocusStudentKey(null);
     setEditUnlockedKeys({});
     setSelectedPetugasId('');
     setSelectedPetugasNama('');
@@ -2383,6 +2638,7 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     setSelectedDudiStage(null);
     setStageByStudent({});
     setDraftsByKey({});
+    setWithdrawalDraft(DEFAULT_WITHDRAWAL_DRAFT);
     setBatchSelectedKeysByStage({});
     setEditingGradeByStudent({});
     setGradeEditDrafts({});
@@ -2492,6 +2748,8 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     isStageLetterIssued,
     isStageCompleted,
     pendingEditConfirm,
+    pendingBatchValidationPopup,
+    activeFocusStudentKey,
     editUnlockedKeys,
     batchSelectedKeys,
     editingGradeByStudent,
@@ -2501,8 +2759,15 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     confirmStageViewReadOnly,
     confirmStageEditUnlock,
     cancelStageEditConfirm,
+    openStudentFocus,
+    openStudentFocusByIndex,
+    closeStudentFocus,
+    redirectFromValidationPopup,
+    proceedSavePartialFromPopup,
+    dismissBatchValidationPopup,
     activeDraft,
     activeWorkshopDraft,
+    withdrawalDraft,
     alreadyHasGrade,
     isEditingGrade,
     canInputGradeThisStage,
@@ -2521,6 +2786,7 @@ export function useTeacherMonitoring(isOpen: boolean, onSuccess?: () => void) {
     updateActiveDraft,
     updateStudentDraftFor,
     updateActiveWorkshopDraft,
+    updateWithdrawalDraft,
     copyWorkshopFromPrevStage,
     markAllBengkelBaik,
     applyStandardStudentChecklist,

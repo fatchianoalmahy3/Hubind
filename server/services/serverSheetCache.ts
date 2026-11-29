@@ -13,6 +13,8 @@ export const SHEET_CACHE_TTL_MS = SHEET_CACHE_SOFT_TTL_MS;
 const BACKGROUND_REVALIDATION_LOCK_MAX_MS = 20_000;
 
 export const sheetCache = new Map<string, { data: any[]; fetchedAt: number }>();
+export const recentV4Writes = new Map<string, number>();
+const RECENT_V4_WRITE_TTL_MS = 100_000;
 export const inFlightSheetFetches = new Map<
   string,
   Promise<{ rows: any[]; config: WorkspaceConfig }>
@@ -27,6 +29,23 @@ const metadataCacheClearHooks: Array<() => void> = [];
 
 export function registerMetadataCacheClearHook(hook: () => void): void {
   metadataCacheClearHooks.push(hook);
+}
+
+export function markSheetV4Written(spreadsheetId: string, sheetName: string): void {
+  if (!spreadsheetId || !sheetName) return;
+  recentV4Writes.set(`${spreadsheetId}::${sheetName}`, Date.now());
+}
+
+export function wasRecentlyV4Written(spreadsheetId: string, sheetName: string): boolean {
+  if (!spreadsheetId || !sheetName) return false;
+  const key = `${spreadsheetId}::${sheetName}`;
+  const ts = recentV4Writes.get(key);
+  if (!ts) return false;
+  if (Date.now() - ts > RECENT_V4_WRITE_TTL_MS) {
+    recentV4Writes.delete(key);
+    return false;
+  }
+  return true;
 }
 
 export function isBackgroundRevalidationActive(cacheKey: string): boolean {

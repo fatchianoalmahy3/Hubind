@@ -19,6 +19,7 @@ export interface RelationSyncSummary {
   updatedGuru: number;
   updatedJurusan: number;
   updatedKelas: number;
+  updatedTables?: string[];
   formulasApplied?: boolean;
 }
 
@@ -47,9 +48,13 @@ export class RelationSyncService {
   private invalidatePortalCachesIfNeeded(moduleId: string): void {
     if (
       moduleId === 'all' ||
+      moduleId === 'siswa' ||
+      moduleId === 'kelas' ||
+      moduleId === 'jurusan' ||
       moduleId === 'guru' ||
       moduleId === 'dudi' ||
       moduleId === 'pengajuan' ||
+      moduleId === 'perizinan' ||
       moduleId === 'siswa_pkl' ||
       moduleId === 'monitoring' ||
       moduleId === 'sertifikat'
@@ -73,6 +78,10 @@ export class RelationSyncService {
       mutatedId?: string;
       previousName?: string;
       nextName?: string;
+      previousNis?: string;
+      nextNis?: string;
+      previousCode?: string;
+      nextCode?: string;
     }
   ): Promise<void> {
     this.invalidatePortalCachesIfNeeded(moduleId);
@@ -91,6 +100,8 @@ export class RelationSyncService {
     // Static SPA fallback: pastikan cache turunan dibersihkan agar fetch berikutnya mendapat nilai terbaru
     if (moduleId === 'siswa') {
       client.invalidateClientSheetCache('Master_Siswa_XI');
+    } else if (moduleId === 'kelas') {
+      client.invalidateClientSheetCache('Master_Kelas_Walas');
     } else if (moduleId === 'jurusan') {
       client.invalidateClientSheetCache('Master_Jurusan');
     } else if (moduleId === 'dudi') {
@@ -99,6 +110,8 @@ export class RelationSyncService {
       client.invalidateClientSheetCache('Master_Guru_Pendamping');
     } else if (moduleId === 'pengajuan') {
       client.invalidateClientSheetCache('Data_Pengajuan_PKL');
+    } else if (moduleId === 'perizinan') {
+      client.invalidateClientSheetCache('Data_Perizinan_PKL');
     } else if (moduleId === 'siswa_pkl' || moduleId === 'sertifikat') {
       client.invalidateClientSheetCache('data_plotting');
     } else if (moduleId === 'monitoring') {

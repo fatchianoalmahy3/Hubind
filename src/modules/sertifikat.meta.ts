@@ -23,6 +23,7 @@ export const SertifikatMetadata: ModuleMetadata<Sertifikat> = {
       icon: 'CheckCircle',
       change: 'Sudah TTD & stempel industri',
       variant: 'success',
+      statFilter: { key: 'statusBlangko', value: 'Tervalidasi DUDI' },
     },
     {
       title: 'Raport Siap Cetak',
@@ -30,6 +31,7 @@ export const SertifikatMetadata: ModuleMetadata<Sertifikat> = {
       icon: 'Printer',
       change: 'Nilai lengkap 100%',
       variant: 'info',
+      statFilter: { key: 'statusRaport', value: 'Siap Cetak' },
     },
     {
       title: 'No. Seri Dialokasikan',

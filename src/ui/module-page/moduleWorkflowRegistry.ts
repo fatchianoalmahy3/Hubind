@@ -1,9 +1,13 @@
 import {
   ArrowRightLeft,
+  Briefcase,
   Calendar,
   CheckCircle2,
+  Compass,
+  Layers,
   MessageCircle,
   Printer,
+  Users,
   XCircle,
 } from 'lucide-react';
 import { Dudi, Guru, Jurusan, UserRole } from '../../core/types/schema';
@@ -142,6 +146,50 @@ export function getCustomRowActionsForModule(
         color: 'hover:text-amber-600 hover:bg-amber-50 text-amber-600',
       });
       break;
+
+    case 'jurusan':
+      actions.push(
+        {
+          name: 'drill_siswa',
+          label: 'Lihat Siswa',
+          icon: Users,
+          color: 'hover:text-blue-600 hover:bg-blue-50 text-blue-600',
+        },
+        {
+          name: 'drill_kelas',
+          label: 'Lihat Kelas',
+          icon: Layers,
+          color: 'hover:text-indigo-600 hover:bg-indigo-50 text-indigo-600',
+        }
+      );
+      break;
+
+    case 'kelas':
+      actions.push({
+        name: 'drill_siswa',
+        label: 'Lihat Siswa',
+        icon: Users,
+        color: 'hover:text-blue-600 hover:bg-blue-50 text-blue-600',
+      });
+      break;
+
+    case 'dudi':
+      actions.push({
+        name: 'drill_siswa_pkl',
+        label: 'Siswa PKL',
+        icon: Briefcase,
+        color: 'hover:text-emerald-600 hover:bg-emerald-50 text-emerald-600',
+      });
+      break;
+
+    case 'guru':
+      actions.push({
+        name: 'drill_bimbingan',
+        label: 'Bimbingan',
+        icon: Compass,
+        color: 'hover:text-blue-600 hover:bg-blue-50 text-blue-600',
+      });
+      break;
   }
 
   return actions;
@@ -260,16 +308,8 @@ export async function loadModuleGuruAndDudiOptions(): Promise<{
   const guruSvc = GuruService.getInstance();
   const dudiSvc = DudiService.getInstance();
   const [gurus, dudis] = await Promise.all([
-    guruSvc
-      .reloadFromSpreadsheet()
-      .then(() => guruSvc.getAll())
-      .catch(() => guruSvc.getAll())
-      .catch(() => [] as Guru[]),
-    dudiSvc
-      .reloadFromSpreadsheet()
-      .then(() => dudiSvc.getAll())
-      .catch(() => dudiSvc.getAll())
-      .catch(() => [] as Dudi[]),
+    guruSvc.getAll().catch(() => [] as Guru[]),
+    dudiSvc.getAll().catch(() => [] as Dudi[]),
   ]);
   return { gurus, dudis };
 }

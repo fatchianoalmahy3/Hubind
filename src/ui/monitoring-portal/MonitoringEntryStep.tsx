@@ -34,11 +34,13 @@ import { useVoiceDictation } from '../../hooks/useVoiceDictation';
 import { BatchMonitoringStudentsSection } from './BatchMonitoringStudentsSection';
 import { DeliveryStageSection } from './DeliveryStageSection';
 import { WorkScheduleRangeInputs } from './WorkScheduleRangeInputs';
+import { WithdrawalSharedCard } from './WithdrawalSharedCard';
 import { WorkshopSharedInspectionCard } from './WorkshopSharedInspectionCard';
 import {
   getStudentKey,
   type GradeScoresDraft,
   type StudentStageDraft,
+  type WithdrawalSharedDraft,
   type WorkshopStageDraft,
 } from './types';
 
@@ -59,11 +61,12 @@ interface MonitoringEntryStepProps {
   isStageCompleted: boolean;
   draftsByKey: Record<string, StudentStageDraft>;
   activeWorkshopDraft: WorkshopStageDraft;
+  withdrawalDraft: WithdrawalSharedDraft;
   editUnlockedKeys: Record<string, boolean>;
   batchSelectedKeys: string[];
   gradeEditDrafts: Record<string, GradeScoresDraft>;
   editingGradeByStudent: Record<string, boolean>;
-  focusedStudentKey?: string;
+  activeFocusStudentKey: string | null;
   savingGradeEdit: boolean;
   submitting: boolean;
   formError: string;
@@ -85,6 +88,7 @@ interface MonitoringEntryStepProps {
   onChangeStepToDudiList: () => void;
   onSelectStage: (stageNum: number) => void;
   onUpdateWorkshopDraft: (patch: Partial<WorkshopStageDraft>) => void;
+  onUpdateWithdrawalDraft: (patch: Partial<WithdrawalSharedDraft>) => void;
   onCopyWorkshopFromPrevStage: () => void;
   onMarkAllBengkelBaik: () => void;
   onToggleBatchStudent: (stuKey: string) => void;
@@ -93,6 +97,8 @@ interface MonitoringEntryStepProps {
   onApplyBatchStandardAll: () => void;
   onUpdateStudentDraft: (stuKey: string, patch: Partial<StudentStageDraft>) => void;
   onApplyStudentStandard: (stuKey: string) => void;
+  onOpenStudentFocus: (stuKey: string) => void;
+  onCloseStudentFocus: () => void;
   onRequestUnlockStudentEdit: (stu: any, idx: number) => void;
   onStartEditGradeFor: (stu: any, stuKey: string) => void;
   onCancelEditGradeFor: (stuKey: string) => void;
@@ -135,11 +141,12 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
   isCompletedReadOnly,
   draftsByKey,
   activeWorkshopDraft,
+  withdrawalDraft,
   editUnlockedKeys,
   batchSelectedKeys,
   gradeEditDrafts,
   editingGradeByStudent,
-  focusedStudentKey = '',
+  activeFocusStudentKey,
   savingGradeEdit,
   submitting,
   formError,
@@ -161,6 +168,7 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
   onChangeStepToDudiList,
   onSelectStage,
   onUpdateWorkshopDraft,
+  onUpdateWithdrawalDraft,
   onCopyWorkshopFromPrevStage,
   onMarkAllBengkelBaik,
   onToggleBatchStudent,
@@ -169,6 +177,8 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
   onApplyBatchStandardAll,
   onUpdateStudentDraft,
   onApplyStudentStandard,
+  onOpenStudentFocus,
+  onCloseStudentFocus,
   onRequestUnlockStudentEdit,
   onStartEditGradeFor,
   onCancelEditGradeFor,
@@ -217,6 +227,7 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
   }, [activeStageNum]);
 
   const isDeliveryStage = activeStageNum === 1;
+  const isWithdrawalStage = activeStageNum === 8;
   const shouldShowDudiEditor = showDudiContactEditor && !isDeliveryStage;
 
   return (
@@ -228,7 +239,7 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
             type="button"
             onClick={onChangeStepToDudiList}
             aria-label="Kembali ke daftar DUDI"
-            className="min-h-[36px] px-2.5 py-1.5 rounded-lg sm:rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 flex items-center gap-1 text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+            className="min-h-[34px] px-2 py-1 rounded-lg sm:rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 flex items-center gap-1 text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">Ganti DUDI</span>
@@ -242,6 +253,14 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
               <span className="font-semibold text-blue-700 shrink-0">
                 {dudiStudents.length} Siswa
               </span>
+              {!isDeliveryStage && dudiPic && (
+                <>
+                  <span>·</span>
+                  <span className="truncate">
+                    PIC: <b className="text-slate-700">{dudiPic}</b>
+                  </span>
+                </>
+              )}
               <span className="hidden sm:inline">·</span>
               <span className="hidden sm:inline truncate">
                 Petugas: <b>{selectedPetugasNama}</b>
@@ -251,6 +270,17 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {!isDeliveryStage && !isStageReadOnly && (
+            <button
+              type="button"
+              onClick={onOpenDudiPopupForEdit}
+              title="Ubah Pemimpin, PIC & Kontak DUDI"
+              className="min-h-[34px] px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+            >
+              <Pencil className="w-3 h-3 shrink-0" />
+              <span className="hidden sm:inline">Kontak DUDI</span>
+            </button>
+          )}
           {selectedDudi.linkMaps && (
             <a
               href={selectedDudi.linkMaps}
@@ -367,38 +397,16 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
                 : 'Tersimpan · Menunggu Verifikasi';
 
             return (
-            <div className="pt-2 border-t border-slate-200 space-y-3 sm:p-5 sm:rounded-2xl sm:border sm:border-slate-200 sm:bg-slate-50/50 sm:space-y-4">
-              {/* Compact Active Context Header (1x Per DUDI) */}
-              {isDeliveryStage ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
-                  <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-900">
+            <div className="space-y-2.5 sm:p-5 sm:rounded-2xl sm:border sm:border-slate-200 sm:bg-slate-50/50 sm:space-y-4">
+              {isDeliveryStage && (
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
+                  <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-900">
                     <Users className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span>Pengantaran 1× Per DUDI · {dudiStudents.length} Siswa</span>
+                    <span>Pengantaran · {dudiStudents.length} Siswa</span>
                   </div>
                   <span className="text-[11px] font-semibold text-blue-700 tabular-nums">
-                    {getStageValueByNumber(1)} (1/{dudiStagePolicy.totalStages})
+                    Tahap 1/{dudiStagePolicy.totalStages}
                   </span>
-                </div>
-              ) : (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-slate-200 gap-1">
-                  <div className="min-w-0">
-                    <h4 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug flex items-center gap-1.5">
-                      <Users className="w-4 h-4 text-blue-600 shrink-0" />
-                      <span>
-                        Monitoring Batch 1× Per DUDI · {getStageValueByNumber(activeStageNum)}
-                      </span>
-                    </h4>
-                    <p className="text-[11px] sm:text-xs text-slate-500 tabular-nums truncate">
-                      {activeStageStats.completedCount}/{dudiStudents.length} Siswa tersimpan ·{' '}
-                      {batchSelectedKeys.length} siswa dipilih untuk disimpan
-                    </p>
-                  </div>
-                  <div className="text-[11px] font-semibold text-blue-700 tabular-nums shrink-0">
-                    Tahap {visibleStages.findIndex((s) => s.num === activeStageNum) + 1}/{dudiStagePolicy.totalStages}
-                    {dudiStagePolicy.isCustomJurusanPolicy && dudiStagePolicy.jurusanCode
-                      ? ` (${dudiStagePolicy.jurusanCode})`
-                      : ''}
-                  </div>
                 </div>
               )}
 
@@ -407,7 +415,7 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="font-bold text-slate-800 truncate">
-                      Pilih Tahap ({dudiStagePolicy.totalStages} Tahap):
+                      Tahap ({visibleStages.findIndex((s) => s.num === activeStageNum) + 1}/{dudiStagePolicy.totalStages}):
                     </span>
                     <button
                       type="button"
@@ -417,7 +425,7 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
                       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-[10px] font-semibold text-slate-600 cursor-pointer shrink-0"
                     >
                       <HelpCircle className="w-3 h-3 text-blue-600" />
-                      <span>Info</span>
+                      <span className="hidden sm:inline">Info</span>
                     </button>
                   </div>
                   <span
@@ -510,10 +518,16 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
                   return (
                     <>
                       {/* Mobile: 1-Row Horizontal Scrollable Stage Selector */}
-                      <div className="flex sm:hidden gap-1.5 overflow-x-auto pb-1 snap-x">
+                      <div className="flex sm:hidden gap-1.5 overflow-x-auto pb-0.5 snap-x">
                         {visibleStages.map((st) => {
                           const meta = getStageButtonMeta(st.num);
                           const isActive = activeStageNum === st.num;
+                          const mobileStageLabel =
+                            st.num === 1
+                              ? '1. Pengantaran'
+                              : st.num === 8
+                              ? '8. Penarikan'
+                              : `${st.num}. Mon ${st.num - 1}`;
 
                           return (
                             <button
@@ -522,7 +536,7 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
                               type="button"
                               disabled={meta.isDisabled}
                               onClick={() => onSelectStage(st.num)}
-                              className={`snap-start shrink-0 min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                              className={`snap-start shrink-0 min-h-[36px] px-2.5 py-1 rounded-xl border text-[11px] font-semibold transition-all flex items-center gap-1 whitespace-nowrap ${
                                 meta.isDisabled && isActive
                                   ? 'border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-400/40 cursor-not-allowed'
                                   : meta.isDisabled
@@ -541,7 +555,7 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
                               }`}
                             >
                               <span>
-                                {st.label}
+                                {mobileStageLabel}
                                 {st.num === dudiStagePolicy.gradeStage ? ' · Nilai' : ''}
                                 {meta.countBadge}
                               </span>
@@ -760,9 +774,8 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
                 )}
               </div>
 
-              {/* Data Penanggung Jawab & Kontak DUDI (Stage 2+ Editor / Collapsed Summary) */}
-              {!isDeliveryStage && (
-                shouldShowDudiEditor ? (
+              {/* Data Penanggung Jawab & Kontak DUDI (Stage 2+ Editor saat dibuka, atau Ringkasan Desktop saja) */}
+              {!isDeliveryStage && shouldShowDudiEditor && (
                   <div className="p-3.5 sm:p-4 rounded-xl border border-blue-200 bg-blue-50/50 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -839,9 +852,10 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
                       onChangeJamSelesai={onChangeDudiJamSelesai}
                     />
                   </div>
-                ) : (
-                  <div className="p-2.5 sm:px-3.5 sm:py-2.5 rounded-xl border border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-600 text-[11px] sm:text-xs">
+              )}
+              {!isDeliveryStage && !shouldShowDudiEditor && (
+                  <div className="hidden sm:flex px-3.5 py-2 rounded-xl border border-slate-200 bg-white items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-600">
                       <span>
                         Pemimpin: <b className="text-slate-800">{dudiPemimpin || '-'}</b>
                       </span>
@@ -851,31 +865,20 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
                       <span>
                         Telp: <b className="font-mono text-slate-800">{dudiTelp || '-'}</b>
                       </span>
-                      <span className="hidden sm:inline">
+                      <span>
                         Hari:{' '}
                         <b className="text-slate-800">
                           {formatRangePair(dudiHariMulai, dudiHariSelesai) || '-'}
                         </b>
                       </span>
-                      <span className="hidden sm:inline">
+                      <span>
                         Jam:{' '}
                         <b className="font-mono text-slate-800">
                           {formatRangePair(dudiJamMulai, dudiJamSelesai) || '-'}
                         </b>
                       </span>
                     </div>
-                    {!isStageReadOnly && (
-                      <button
-                        type="button"
-                        onClick={onOpenDudiPopupForEdit}
-                        className="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                      >
-                        <Pencil className="w-3 h-3 shrink-0" />
-                        <span>Edit Biodata</span>
-                      </button>
-                    )}
                   </div>
-                )
               )}
 
               {isDeliveryStage ? (
@@ -917,36 +920,51 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
                 />
               ) : (
                 <>
-                  {/* BLOK 1 (Level DUDI): Data Umum Bengkel DUDI — Diisi 1x Per DUDI Per Tahap */}
-                  <WorkshopSharedInspectionCard
-                    dudiNama={selectedDudi.nama}
-                    stageNum={activeStageNum}
-                    studentCount={dudiStudents.length}
-                    kompetensiList={activeWorkshopDraft.kompetensiList}
-                    kondisiBengkel={activeWorkshopDraft.kondisiBengkel}
-                    disabled={isStageReadOnly}
-                    canCopyFromPrevStage={canCopyWorkshopFromPrevStage}
-                    onCopyFromPrevStage={onCopyWorkshopFromPrevStage}
-                    onMarkAllBaik={onMarkAllBengkelBaik}
-                    onChangeKompetensiList={(nextList) =>
-                      onUpdateWorkshopDraft({ kompetensiList: nextList })
-                    }
-                    onChangeKondisiBengkel={(nextCheck) =>
-                      onUpdateWorkshopDraft({ kondisiBengkel: nextCheck })
-                    }
-                    voiceSupported={voice.isSupported}
-                    voiceActiveFieldId={voice.activeFieldId}
-                    voiceInterimText={voice.interimText}
-                    voiceError={lastVoiceZone === 'kompetensi' ? voice.voiceError : ''}
-                    onToggleVoice={(fieldId, onFinal) => {
-                      setLastVoiceZone('kompetensi');
-                      voice.toggleListening(fieldId, onFinal);
-                    }}
-                  />
+                  {/* BLOK 1 (Level DUDI): Tahap 8 Penarikan vs Tahap 2-7 Monitoring Bengkel */}
+                  {isWithdrawalStage ? (
+                    <WithdrawalSharedCard
+                      dudiNama={selectedDudi.nama}
+                      studentCount={dudiStudents.length}
+                      serahTerimaConfirmed={withdrawalDraft.serahTerimaConfirmed}
+                      rekomendasiKemitraan={withdrawalDraft.rekomendasiKemitraan}
+                      disabled={isStageReadOnly}
+                      onChangeSerahTerimaConfirmed={(confirmed) =>
+                        onUpdateWithdrawalDraft({ serahTerimaConfirmed: confirmed })
+                      }
+                      onChangeRekomendasiKemitraan={(rating) =>
+                        onUpdateWithdrawalDraft({ rekomendasiKemitraan: rating })
+                      }
+                    />
+                  ) : (
+                    <WorkshopSharedInspectionCard
+                      dudiNama={selectedDudi.nama}
+                      stageNum={activeStageNum}
+                      studentCount={dudiStudents.length}
+                      kompetensiList={activeWorkshopDraft.kompetensiList}
+                      kondisiBengkel={activeWorkshopDraft.kondisiBengkel}
+                      disabled={isStageReadOnly}
+                      canCopyFromPrevStage={canCopyWorkshopFromPrevStage}
+                      onCopyFromPrevStage={onCopyWorkshopFromPrevStage}
+                      onMarkAllBaik={onMarkAllBengkelBaik}
+                      onChangeKompetensiList={(nextList) =>
+                        onUpdateWorkshopDraft({ kompetensiList: nextList })
+                      }
+                      onChangeKondisiBengkel={(nextCheck) =>
+                        onUpdateWorkshopDraft({ kondisiBengkel: nextCheck })
+                      }
+                      voiceSupported={voice.isSupported}
+                      voiceActiveFieldId={voice.activeFieldId}
+                      voiceInterimText={voice.interimText}
+                      voiceError={lastVoiceZone === 'kompetensi' ? voice.voiceError : ''}
+                      onToggleVoice={(fieldId, onFinal) => {
+                        setLastVoiceZone('kompetensi');
+                        voice.toggleListening(fieldId, onFinal);
+                      }}
+                    />
+                  )}
 
                   {/* BLOK 2 (Level Siswa - Batch Mode): Absensi, Ceklist, Nilai & Catatan */}
                   <BatchMonitoringStudentsSection
-                    selectedDudi={selectedDudi}
                     dudiStudents={dudiStudents}
                     activeStageNum={activeStageNum}
                     stageControl={stageControl}
@@ -957,7 +975,9 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
                     gradeEditDrafts={gradeEditDrafts}
                     editingGradeByStudent={editingGradeByStudent}
                     savingGradeEdit={savingGradeEdit}
-                    focusedStudentKey={focusedStudentKey}
+                    activeFocusStudentKey={activeFocusStudentKey}
+                    onOpenStudentFocus={onOpenStudentFocus}
+                    onCloseStudentFocus={onCloseStudentFocus}
                     onToggleBatchStudent={onToggleBatchStudent}
                     onSelectAllPending={onSelectAllPending}
                     onClearBatchSelection={onClearBatchSelection}
@@ -1092,6 +1112,8 @@ export const MonitoringEntryStep: React.FC<MonitoringEntryStepProps> = ({
                         <span>
                           {isDeliveryStage
                             ? `Simpan Pengantaran (${deliverySelectedKeys.length})`
+                            : isWithdrawalStage
+                            ? `Simpan Penarikan (${batchSelectedKeys.length} Siswa)`
                             : `Simpan Monitoring (${batchSelectedKeys.length} Siswa)`}
                         </span>
                       </>

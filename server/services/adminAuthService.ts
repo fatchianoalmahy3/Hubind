@@ -205,6 +205,14 @@ export async function fetchMasterAkunFromGasOrDefaults(forceRefresh = false): Pr
   return { accounts: buildDefaultAdminRecords(), syncedToSheet: false };
 }
 
+const VERIFIED_ADMIN_TOKEN_TTL_MS = 120_000;
+const verifiedAdminTokenCache = new Map<string, { admin: AuthenticatedAdmin; expiresAt: number }>();
+const inFlightAdminTokenChecks = new Map<string, Promise<AuthenticatedAdmin>>();
+
+function hashBearerToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
 export async function requireAdminAuth(req: Request): Promise<AuthenticatedAdmin> {
   const authHeader = String(req.headers.authorization || '');
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
@@ -231,92 +239,125 @@ export async function requireAdminAuth(req: Request): Promise<AuthenticatedAdmin
     throw new PortalConfigError('UNAUTHORIZED', 'Token sesi tidak valid atau kedaluwarsa.', 401);
   }
 
-  let lookupRes: globalThis.Response;
-  try {
-    lookupRes = await fetchWithRetry(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseCfg.apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken: token }),
-      },
-      { timeoutMs: 10_000, retries: 1, retryOnTimeout: true, baseDelayMs: 250 }
-    );
-  } catch (err: any) {
-    if (err instanceof PortalConfigError) throw err;
-    throw new PortalConfigError(
-      'GOOGLE_AUTH_UNAVAILABLE',
-      'Layanan autentikasi Google sedang mengalami gangguan sementara. Silakan coba lagi.',
-      503
-    );
+  const tokenHash = hashBearerToken(token);
+  const cached = verifiedAdminTokenCache.get(tokenHash);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.admin;
   }
 
-  if (!lookupRes.ok) {
-    await lookupRes.text().catch(() => '');
-    if (lookupRes.status >= 500 || lookupRes.status === 429) {
+  const inflight = inFlightAdminTokenChecks.get(tokenHash);
+  if (inflight) {
+    return inflight;
+  }
+
+  const verifyPromise = (async (): Promise<AuthenticatedAdmin> => {
+    let lookupRes: globalThis.Response;
+    try {
+      lookupRes = await fetchWithRetry(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseCfg.apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: token }),
+        },
+        { timeoutMs: 18_000, retries: 2, retryOnTimeout: true, baseDelayMs: 300 }
+      );
+    } catch (err: any) {
+      if (err instanceof PortalConfigError) throw err;
       throw new PortalConfigError(
         'GOOGLE_AUTH_UNAVAILABLE',
         'Layanan autentikasi Google sedang mengalami gangguan sementara. Silakan coba lagi.',
         503
       );
     }
-    throw new PortalConfigError('UNAUTHORIZED', 'Sesi login telah berakhir. Silakan masuk ulang.', 401);
-  }
 
-  const lookupJson = await lookupRes.json();
-  const fbUser = lookupJson?.users?.[0];
-  const uid = String(fbUser?.localId || '');
-  const email = String(fbUser?.email || '');
-  const emailVerified = Boolean(fbUser?.emailVerified);
-
-  if (!uid || !emailVerified) {
-    throw new PortalConfigError('FORBIDDEN', 'Akun tidak terverifikasi.', 403);
-  }
-
-  if (email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
-    return { id: uid, username: email, role: 'SuperAdmin', name: fbUser?.displayName || email };
-  }
-
-  const adminDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    firebaseCfg.projectId
-  )}/databases/${encodeURIComponent(firebaseCfg.firestoreDatabaseId)}/documents/admins/${encodeURIComponent(uid)}`;
-
-  let adminRes: globalThis.Response;
-  try {
-    adminRes = await fetchWithRetry(
-      adminDocUrl,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json',
-        },
-      },
-      { timeoutMs: 10_000, retries: 1, retryOnTimeout: true, baseDelayMs: 250 }
-    );
-  } catch (err: any) {
-    if (err instanceof PortalConfigError) throw err;
-    throw new PortalConfigError(
-      'FIRESTORE_UNAVAILABLE',
-      'Layanan verifikasi admin Cloud sedang mengalami gangguan sementara. Silakan coba lagi.',
-      503
-    );
-  }
-
-  if (!adminRes.ok) {
-    await adminRes.text().catch(() => '');
-    if (adminRes.status >= 500 || adminRes.status === 429) {
-      throw new PortalConfigError(
-        'FIRESTORE_UNAVAILABLE',
-        'Layanan verifikasi admin Cloud sedang mengalami gangguan sementara. Silakan coba lagi.',
-        503
-      );
+    if (!lookupRes.ok) {
+      await lookupRes.text().catch(() => '');
+      if (lookupRes.status >= 500 || lookupRes.status === 429) {
+        throw new PortalConfigError(
+          'GOOGLE_AUTH_UNAVAILABLE',
+          'Layanan autentikasi Google sedang mengalami gangguan sementara. Silakan coba lagi.',
+          503
+        );
+      }
+      throw new PortalConfigError('UNAUTHORIZED', 'Sesi login telah berakhir. Silakan masuk ulang.', 401);
     }
-    throw new PortalConfigError(
-      'FORBIDDEN',
-      `Akun (${email}) tidak terdaftar sebagai Admin Hubin terotorisasi.`,
-      403
-    );
-  }
 
-  return { id: uid, username: email, role: 'Hubin', name: fbUser?.displayName || email };
+    const lookupJson = await lookupRes.json();
+    const fbUser = lookupJson?.users?.[0];
+    const uid = String(fbUser?.localId || '');
+    const email = String(fbUser?.email || '');
+    const emailVerified = Boolean(fbUser?.emailVerified);
+
+    if (!uid || !emailVerified) {
+      throw new PortalConfigError('FORBIDDEN', 'Akun tidak terverifikasi.', 403);
+    }
+
+    let resolvedAdmin: AuthenticatedAdmin;
+    if (email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
+      resolvedAdmin = { id: uid, username: email, role: 'SuperAdmin', name: fbUser?.displayName || email };
+    } else {
+      const adminDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        firebaseCfg.projectId
+      )}/databases/${encodeURIComponent(firebaseCfg.firestoreDatabaseId)}/documents/admins/${encodeURIComponent(uid)}`;
+
+      let adminRes: globalThis.Response;
+      try {
+        adminRes = await fetchWithRetry(
+          adminDocUrl,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/json',
+            },
+          },
+          { timeoutMs: 18_000, retries: 2, retryOnTimeout: true, baseDelayMs: 300 }
+        );
+      } catch (err: any) {
+        if (err instanceof PortalConfigError) throw err;
+        throw new PortalConfigError(
+          'FIRESTORE_UNAVAILABLE',
+          'Layanan verifikasi admin Cloud sedang mengalami gangguan sementara. Silakan coba lagi.',
+          503
+        );
+      }
+
+      if (!adminRes.ok) {
+        await adminRes.text().catch(() => '');
+        if (adminRes.status >= 500 || adminRes.status === 429) {
+          throw new PortalConfigError(
+            'FIRESTORE_UNAVAILABLE',
+            'Layanan verifikasi admin Cloud sedang mengalami gangguan sementara. Silakan coba lagi.',
+            503
+          );
+        }
+        throw new PortalConfigError(
+          'FORBIDDEN',
+          `Akun (${email}) tidak terdaftar sebagai Admin Hubin terotorisasi.`,
+          403
+        );
+      }
+
+      resolvedAdmin = { id: uid, username: email, role: 'Hubin', name: fbUser?.displayName || email };
+    }
+
+    if (verifiedAdminTokenCache.size >= 200) {
+      const firstKey = verifiedAdminTokenCache.keys().next().value;
+      if (firstKey) verifiedAdminTokenCache.delete(firstKey);
+    }
+    verifiedAdminTokenCache.set(tokenHash, {
+      admin: resolvedAdmin,
+      expiresAt: Date.now() + VERIFIED_ADMIN_TOKEN_TTL_MS,
+    });
+    return resolvedAdmin;
+  })();
+
+  inFlightAdminTokenChecks.set(tokenHash, verifyPromise);
+  try {
+    return await verifyPromise;
+  } finally {
+    if (inFlightAdminTokenChecks.get(tokenHash) === verifyPromise) {
+      inFlightAdminTokenChecks.delete(tokenHash);
+    }
+  }
 }

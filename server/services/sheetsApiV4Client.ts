@@ -3,7 +3,7 @@ import { normalizeToIsoDate } from '../../src/core/utils/dateHelpers';
 import { fetchWithRetry } from '../utils/httpHelpers';
 import { registerMetadataCacheClearHook } from './serverSheetCache';
 
-export const SHEETS_API_TIMEOUT_MS = 10_000;
+export const SHEETS_API_TIMEOUT_MS = 18_000;
 const SHEETS_METADATA_TTL_MS = 300_000;
 
 let sheetsAccessTokenCache: { token: string; expiresAt: number; cacheKey: string } | null = null;
