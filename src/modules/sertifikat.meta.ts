@@ -9,6 +9,11 @@ export const SertifikatMetadata: ModuleMetadata<Sertifikat> = {
   icon: 'Award',
   allowedRoles: ['Hubin', 'Pokja', 'Kakomli', 'Waka', 'Kepsek'],
   studentValidationMode: 'required_master',
+  features: {
+    gradeSyncMode: 'sertifikat',
+    kakomliScopeMatchMode: 'student_jurusan',
+    bulkActions: ['print', 'export', 'delete'],
+  },
   statCards: [
     {
       title: 'Total Siswa Siap Terbit',

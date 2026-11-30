@@ -54,6 +54,7 @@ import { SiswaPklService } from '../services/SiswaPklService';
 import { SiswaService } from '../services/SiswaService';
 import { AppleConfirmModal } from './AppleConfirmModal';
 import { TopProgressBar } from './CrudProgressFeedback';
+import { AppButton, PageHeader } from './shared';
 import { RecapGroupGridView } from './dudi-monitoring-recap/RecapGroupGridView';
 import { RecapMatrixTableView } from './dudi-monitoring-recap/RecapMatrixTableView';
 import { RecapStageInspectModal } from './dudi-monitoring-recap/RecapStageInspectModal';
@@ -865,83 +866,83 @@ export const DudiMonitoringRecapPage: React.FC<DudiMonitoringRecapPageProps> = (
     });
   };
 
+  const headerSubtitle = isKakomliRole
+    ? `Verifikasi tahap monitoring terlaksana sesuai kebijakan jurusan (${
+        viewMode === 'DUDI' ? 'dikelompokkan per mitra DUDI' : 'dikelompokkan per rombel kelas'
+      }).`
+    : isStrictHubinWaitingKakomli
+    ? 'Validasi Hubin hanya terbuka setelah tahap disetujui (ACC) oleh Kakomli masing-masing jurusan.'
+    : isSuperAdmin
+    ? 'Pantau progres monitoring per DUDI maupun per Kelas, kelola validasi berjenjang, atau lakukan bypass Kakomli bila diperlukan.'
+    : 'Ringkasan status pelaksanaan & verifikasi monitoring PKL per DUDI dan per Kelas.';
+
   return (
     <div className="space-y-4">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-3 border-b border-slate-200">
-        <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
-            Rekap &amp; Verifikasi Monitoring {viewMode === 'DUDI' ? 'Per DUDI' : 'Per Kelas'}
-          </h1>
-          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-            {isKakomliRole
-              ? `Verifikasi tahap monitoring terlaksana sesuai kebijakan jurusan (${viewMode === 'DUDI' ? 'dikelompokkan per mitra DUDI' : 'dikelompokkan per rombel kelas'}).`
-              : isStrictHubinWaitingKakomli
-              ? 'Validasi Hubin hanya terbuka setelah tahap disetujui (ACC) oleh Kakomli masing-masing jurusan.'
-              : isSuperAdmin
-              ? 'Pantau progres monitoring per DUDI maupun per Kelas, kelola validasi berjenjang, atau lakukan bypass Kakomli bila diperlukan.'
-              : 'Ringkasan status pelaksanaan & verifikasi monitoring PKL per DUDI dan per Kelas.'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
-          {/* View Mode Segmented Switch: Per DUDI vs Per Kelas */}
-          <div
-            className="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200"
-            role="tablist"
-            aria-label="Mode Pengelompokan Rekap"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'DUDI'}
-              onClick={() => {
-                setViewMode('DUDI');
-                setSelectedGroupKey(null);
-              }}
-              className={`h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-                viewMode === 'DUDI'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+      <PageHeader
+        title={`Rekap & Verifikasi Monitoring ${viewMode === 'DUDI' ? 'Per DUDI' : 'Per Kelas'}`}
+        subtitle={headerSubtitle}
+        actions={
+          <>
+            {/* View Mode Segmented Switch: Per DUDI vs Per Kelas (h-9 uniform) */}
+            <div
+              className="h-9 inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200"
+              role="tablist"
+              aria-label="Mode Pengelompokan Rekap"
             >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Per DUDI</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'KELAS'}
-              onClick={() => {
-                setViewMode('KELAS');
-                setSelectedGroupKey(null);
-              }}
-              className={`h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-                viewMode === 'KELAS'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <GraduationCap className="w-3.5 h-3.5" />
-              <span>Per Kelas</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'DUDI'}
+                onClick={() => {
+                  setViewMode('DUDI');
+                  setSelectedGroupKey(null);
+                }}
+                className={`h-full px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                  viewMode === 'DUDI'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Per DUDI</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'KELAS'}
+                onClick={() => {
+                  setViewMode('KELAS');
+                  setSelectedGroupKey(null);
+                }}
+                className={`h-full px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                  viewMode === 'KELAS'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                <span>Per Kelas</span>
+              </button>
+            </div>
 
-          <button
-            type="button"
-            onClick={() => loadAllData(true)}
-            disabled={loading || revalidating || batchSaving}
-            className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${
-                loading || revalidating ? 'animate-spin text-blue-600' : 'text-slate-500'
-              }`}
-            />
-            <span>{revalidating ? 'Menyegarkan...' : 'Segarkan Data'}</span>
-          </button>
-        </div>
-      </div>
+            <AppButton
+              variant="secondary"
+              icon={RefreshCw}
+              iconClassName={loading || revalidating ? 'text-blue-600' : 'text-slate-500'}
+              loading={loading || revalidating}
+              loadingLabel="Menyegarkan..."
+              spinIconWhenLoading
+              disabled={batchSaving}
+              iconOnlyOnMobile
+              onClick={() => loadAllData(true)}
+              title="Segarkan Data Rekap"
+              aria-label="Segarkan Data"
+            >
+              Segarkan Data
+            </AppButton>
+          </>
+        }
+      />
 
       <TopProgressBar
         active={loading || revalidating || batchSaving || Boolean(savingId)}
@@ -1042,14 +1043,14 @@ export const DudiMonitoringRecapPage: React.FC<DudiMonitoringRecapPageProps> = (
 
         {activeGroup && (
           <div className="flex-1 flex items-center justify-between gap-2">
-            <button
-              type="button"
+            <AppButton
+              variant="secondary"
+              icon={ArrowLeft}
+              className="bg-slate-50 hover:bg-slate-100 font-bold text-slate-800"
               onClick={() => setSelectedGroupKey(null)}
-              className="h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Kembali ke Daftar {viewMode === 'DUDI' ? 'DUDI' : 'Kelas'}</span>
-            </button>
+              Kembali ke Daftar {viewMode === 'DUDI' ? 'DUDI' : 'Kelas'}
+            </AppButton>
             <span className="text-xs font-medium text-slate-500 hidden sm:inline">
               Menampilkan {activeGroup.students.length} siswa
               {viewMode === 'KELAS' && activeGroup.unplottedCount > 0

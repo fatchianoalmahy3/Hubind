@@ -8,6 +8,12 @@ export const JurusanMetadata: ModuleMetadata<Jurusan> = {
   tableName: 'Master_Jurusan',
   icon: 'BookOpen',
   allowedRoles: ['Hubin', 'Pokja'],
+  features: {
+    relationSync: true,
+    monitoringRecap: true,
+    kakomliScopeMatchMode: 'jurusan_self',
+    bulkActions: ['export', 'delete'],
+  },
   statCards: [
     {
       title: 'Total Jurusan',

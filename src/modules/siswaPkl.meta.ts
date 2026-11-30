@@ -10,6 +10,18 @@ export const SiswaPklMetadata: ModuleMetadata<PenempatanPKL> = {
   allowedRoles: ['Hubin', 'Pokja', 'Kakomli', 'Waka', 'Kepsek', 'GuruPendamping'],
   studentValidationMode: 'required_master',
   preventDuplicateActivePlacement: true,
+  features: {
+    relationSync: true,
+    bulkPlotting: true,
+    handoverAuditLog: true,
+    kakomliScopeMatchMode: 'student_jurusan',
+    auditSync: {
+      mode: 'siswa_pkl',
+      label: 'Sinkronisasi',
+      title: 'Sinkronisasi & Audit Data Siswa PKL dengan Master Siswa, DUDI & Pendamping',
+    },
+    bulkActions: ['assign_teacher', 'placement_status', 'print', 'export', 'delete'],
+  },
   statCards: [
     {
       title: 'Total Siswa Terplot',

@@ -9,6 +9,11 @@ export const KelasMetadata: ModuleMetadata<Kelas> = {
   icon: 'Layers',
   allowedRoles: ['Hubin', 'Pokja'],
   canonicalizeJurusanCode: true,
+  features: {
+    relationSync: true,
+    kakomliScopeMatchMode: 'student_jurusan',
+    bulkActions: ['export', 'delete'],
+  },
   statCards: [
     {
       title: 'Total Rombel Kelas XI',

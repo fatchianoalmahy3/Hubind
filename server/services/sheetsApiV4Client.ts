@@ -228,7 +228,7 @@ export async function resolveGoogleSheetsWriteAuth(): Promise<{ mode: 'bearer'; 
               'urn:ietf:params:oauth:grant-type:jwt-bearer'
             )}&assertion=${encodeURIComponent(assertion)}`,
           },
-          { timeoutMs: SHEETS_API_TIMEOUT_MS, retries: 1, baseDelayMs: 200 }
+          { timeoutMs: SHEETS_API_TIMEOUT_MS, initialTimeoutMs: 8_000, retries: 2, retryOnTimeout: true, baseDelayMs: 200 }
         );
         if (!tokenRes.ok) {
           const errTxt = await tokenRes.text().catch(() => '');
@@ -354,7 +354,7 @@ export async function getSpreadsheetMetadataViaApiV4(
     const res = await fetchWithRetry(
       url,
       { method: 'GET', headers },
-      { timeoutMs: SHEETS_API_TIMEOUT_MS, retries: 2, baseDelayMs: 200 }
+      { timeoutMs: SHEETS_API_TIMEOUT_MS, initialTimeoutMs: 8_000, retries: 2, retryOnTimeout: true, baseDelayMs: 200 }
     );
     if (!res.ok) {
       if (res.status === 401) invalidateSheetsAccessTokenCache();
@@ -464,7 +464,16 @@ export async function tryFetchBatchSheetsViaApiV4(
   if (!auth) return null;
 
   try {
-    const meta = await getSpreadsheetMetadataViaApiV4(spreadsheetId, auth, forceRefresh);
+    let meta = await getSpreadsheetMetadataViaApiV4(spreadsheetId, auth, false);
+    const hasMissingNonOptional = requestedSheets.some(
+      (reqName) =>
+        !resolveActualTabName(reqName, meta.tabNames) &&
+        reqName !== 'Master_Akun' &&
+        !optionalSheets.has(reqName)
+    );
+    if (hasMissingNonOptional || (forceRefresh && meta.tabNames.length === 0)) {
+      meta = await getSpreadsheetMetadataViaApiV4(spreadsheetId, auth, true);
+    }
     const results: Record<string, any[]> = {};
     const resolvedEntries: Array<{ requestedName: string; actualTab: string }> = [];
 
@@ -475,6 +484,7 @@ export async function tryFetchBatchSheetsViaApiV4(
           results[reqName] = [];
           continue;
         }
+        recordSheetsApiFallbackReason(`Tab [${reqName}] tidak ditemukan di metadata Spreadsheet.`);
         return null;
       }
       resolvedEntries.push({ requestedName: reqName, actualTab });
@@ -496,11 +506,12 @@ export async function tryFetchBatchSheetsViaApiV4(
     const res = await fetchWithRetry(
       url,
       { method: 'GET', headers },
-      { timeoutMs: SHEETS_API_TIMEOUT_MS, retries: 2, baseDelayMs: 200 }
+      { timeoutMs: SHEETS_API_TIMEOUT_MS, initialTimeoutMs: 8_500, retries: 2, retryOnTimeout: true, baseDelayMs: 200 }
     );
     if (!res.ok) {
       if (res.status === 401) invalidateSheetsAccessTokenCache();
       const errTxt = await res.text().catch(() => '');
+      recordSheetsApiFallbackReason(`Sheets API batchGet HTTP ${res.status}`);
       console.warn(`[Sheets API v4] batchGet HTTP ${res.status}: ${errTxt.slice(0, 140)}`);
       return null;
     }
@@ -518,8 +529,10 @@ export async function tryFetchBatchSheetsViaApiV4(
     for (const entry of resolvedEntries) {
       results[entry.requestedName] = rowsByActualTab.get(entry.actualTab) || [];
     }
+    clearSheetsApiFallbackReason();
     return results;
   } catch (err: any) {
+    recordSheetsApiFallbackReason(err?.message || 'Sheets API v4 read error');
     console.warn('[Sheets API v4] Fallback to GAS:', err?.message);
     return null;
   }

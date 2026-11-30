@@ -1,4 +1,5 @@
 import { Dudi, Guru, Jurusan, Kelas, PenempatanPKL, Pengajuan, Siswa } from '../core/types/schema';
+import { MODULE_MAP } from '../core/moduleRegistry';
 import { DudiService } from './DudiService';
 import { GuruService } from './GuruService';
 import { JurusanService } from './JurusanService';
@@ -46,19 +47,7 @@ export class RelationSyncService {
   }
 
   private invalidatePortalCachesIfNeeded(moduleId: string): void {
-    if (
-      moduleId === 'all' ||
-      moduleId === 'siswa' ||
-      moduleId === 'kelas' ||
-      moduleId === 'jurusan' ||
-      moduleId === 'guru' ||
-      moduleId === 'dudi' ||
-      moduleId === 'pengajuan' ||
-      moduleId === 'perizinan' ||
-      moduleId === 'siswa_pkl' ||
-      moduleId === 'monitoring' ||
-      moduleId === 'sertifikat'
-    ) {
+    if (moduleId === 'all' || Boolean(MODULE_MAP[moduleId])) {
       import('../core/PublicPortalClient')
         .then(({ PublicPortalClient }) => {
           PublicPortalClient.invalidateCaches?.();
@@ -98,24 +87,9 @@ export class RelationSyncService {
     }
 
     // Static SPA fallback: pastikan cache turunan dibersihkan agar fetch berikutnya mendapat nilai terbaru
-    if (moduleId === 'siswa') {
-      client.invalidateClientSheetCache('Master_Siswa_XI');
-    } else if (moduleId === 'kelas') {
-      client.invalidateClientSheetCache('Master_Kelas_Walas');
-    } else if (moduleId === 'jurusan') {
-      client.invalidateClientSheetCache('Master_Jurusan');
-    } else if (moduleId === 'dudi') {
-      client.invalidateClientSheetCache('Master_DUDI');
-    } else if (moduleId === 'guru') {
-      client.invalidateClientSheetCache('Master_Guru_Pendamping');
-    } else if (moduleId === 'pengajuan') {
-      client.invalidateClientSheetCache('Data_Pengajuan_PKL');
-    } else if (moduleId === 'perizinan') {
-      client.invalidateClientSheetCache('Data_Perizinan_PKL');
-    } else if (moduleId === 'siswa_pkl' || moduleId === 'sertifikat') {
-      client.invalidateClientSheetCache('data_plotting');
-    } else if (moduleId === 'monitoring') {
-      client.invalidateClientSheetCache('Monitoring_5_Tahap');
+    const tableName = MODULE_MAP[moduleId]?.metadata?.tableName;
+    if (tableName) {
+      client.invalidateClientSheetCache(tableName);
     }
   }
 
@@ -152,11 +126,18 @@ export class RelationSyncService {
     // Always prefer server-side batch recalculation to avoid N+1 browser writes
     const serverRes = await client
       .recalculateRelationsOnServer('all', true)
-      .catch(() => ({ handledByServer: false, summary: undefined }));
+      .catch((err: any) => ({
+        handledByServer: false,
+        serverError: err?.message as string | undefined,
+        summary: undefined,
+      }));
     if (serverRes.handledByServer && serverRes.summary) {
       client.invalidateClientSheetCache(undefined);
       this.invalidatePortalCachesIfNeeded('all');
       return serverRes.summary;
+    }
+    if (serverRes.serverError) {
+      throw new Error(serverRes.serverError);
     }
 
     const [{ PengajuanService }, { PerizinanService }, { MonitoringService }] =

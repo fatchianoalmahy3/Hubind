@@ -6,7 +6,7 @@ import {
 } from '../../src/core/constants/sheetResourceMap';
 import { PortalConfigError } from '../types';
 
-export const GAS_FETCH_TIMEOUT_MS = 15_000;
+export const GAS_FETCH_TIMEOUT_MS = 18_000;
 
 export async function fetchWithTimeout(
   url: string,
@@ -38,6 +38,7 @@ export async function fetchWithRetry(
   init: RequestInit = {},
   options: {
     timeoutMs?: number;
+    initialTimeoutMs?: number;
     retries?: number;
     baseDelayMs?: number;
     maxDelayMs?: number;
@@ -49,11 +50,26 @@ export async function fetchWithRetry(
   const baseDelayMs = options.baseDelayMs ?? 250;
   const maxDelayMs = options.maxDelayMs ?? 1500;
   const retryOnTimeout = options.retryOnTimeout ?? false;
+  const initialTimeoutMs =
+    options.initialTimeoutMs ??
+    (retryOnTimeout && retries >= 1 && timeoutMs >= 12_000 ? 8_500 : timeoutMs);
 
   let lastError: any;
   for (let attempt = 0; attempt <= retries; attempt++) {
+    const attemptTimeout = attempt === 0 ? initialTimeoutMs : timeoutMs;
+    const attemptInit: RequestInit =
+      attempt > 0
+        ? (() => {
+            const headers = new Headers(init.headers || {});
+            if (!headers.has('Connection')) {
+              headers.set('Connection', 'close');
+            }
+            return { ...init, headers, cache: 'no-store' };
+          })()
+        : init;
+
     try {
-      const res = await fetchWithTimeout(url, init, timeoutMs);
+      const res = await fetchWithTimeout(url, attemptInit, attemptTimeout);
       if (!RETRYABLE_HTTP_STATUSES.has(res.status) || attempt === retries) {
         return res;
       }
@@ -68,7 +84,7 @@ export async function fetchWithRetry(
     }
 
     const expDelay = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt));
-    const jitter = Math.floor(Math.random() * Math.max(120, Math.round(expDelay * 0.6)));
+    const jitter = Math.floor(Math.random() * Math.max(80, Math.round(expDelay * 0.5)));
     await new Promise((resolve) => setTimeout(resolve, expDelay + jitter));
   }
 

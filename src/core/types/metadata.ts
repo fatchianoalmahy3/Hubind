@@ -79,6 +79,34 @@ export interface BulkActionConfig<T = any> {
   action: (selectedRows: T[]) => Promise<void> | void;
 }
 
+export type ModuleBulkActionType =
+  | 'approve'
+  | 'assign_teacher'
+  | 'move_kelas'
+  | 'placement_status'
+  | 'print'
+  | 'export'
+  | 'delete';
+
+export interface ModuleAuditSyncConfig {
+  mode: 'siswa_pkl' | 'siswa' | 'dudi';
+  label: string;
+  title?: string;
+}
+
+export interface ModuleFeatureFlags {
+  bulkPlotting?: boolean;
+  stageControl?: boolean;
+  monitoringRecap?: boolean;
+  relationSync?: boolean;
+  autoSyncMasterKelas?: boolean;
+  kakomliScopeMatchMode?: 'jurusan_self' | 'student_jurusan';
+  auditSync?: ModuleAuditSyncConfig;
+  bulkActions?: ModuleBulkActionType[];
+  gradeSyncMode?: 'monitoring' | 'sertifikat';
+  handoverAuditLog?: boolean;
+}
+
 export interface ModuleMetadata<T = any> {
   id: string;
   title: string;
@@ -90,6 +118,7 @@ export interface ModuleMetadata<T = any> {
   canonicalizeJurusanCode?: boolean;
   preventDuplicateActivePlacement?: boolean;
   syncPerizinanDateRange?: boolean;
+  features?: ModuleFeatureFlags;
   statCards: StatCardConfig[];
   fields: FieldConfig<T>[];
   bulkActions?: BulkActionConfig<T>[];

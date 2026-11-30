@@ -14,6 +14,7 @@ import { StageLogEntry, getStageValueByNumber } from '../../core/utils/monitorin
 import { formatNisVisual } from '../../core/utils/nisHelpers';
 import { usePagination } from '../../hooks/usePagination';
 import { PaginationBar } from '../PaginationBar';
+import { AppButton } from '../shared';
 import {
   ConfirmModalState,
   InspectTarget,
@@ -307,8 +308,9 @@ export const RecapMatrixTableView: React.FC<RecapMatrixTableViewProps> = ({
 
             <div className="flex flex-wrap items-center gap-2">
               {canVerifyKakomli && stageStats.terlaksanaTargets.length > 0 && (
-                <button
-                  type="button"
+                <AppButton
+                  variant="indigo"
+                  icon={CheckCircle2}
                   disabled={batchSaving}
                   onClick={() =>
                     onOpenConfirmModal({
@@ -326,18 +328,15 @@ export const RecapMatrixTableView: React.FC<RecapMatrixTableViewProps> = ({
                       },
                     })
                   }
-                  className="h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    Verifikasi Kakomli Tahap {selectedStageNum} ({stageStats.terlaksanaTargets.length})
-                  </span>
-                </button>
+                  Verifikasi Kakomli Tahap {selectedStageNum} ({stageStats.terlaksanaTargets.length})
+                </AppButton>
               )}
 
               {canVerifyHubin && hubinEligibleTargets.length > 0 && (
-                <button
-                  type="button"
+                <AppButton
+                  variant="success"
+                  icon={CheckCheck}
                   disabled={batchSaving}
                   onClick={() =>
                     onOpenConfirmModal({
@@ -355,18 +354,16 @@ export const RecapMatrixTableView: React.FC<RecapMatrixTableViewProps> = ({
                       },
                     })
                   }
-                  className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
-                  <CheckCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    Verifikasi Hubin Tahap {selectedStageNum} ({hubinEligibleTargets.length})
-                  </span>
-                </button>
+                  Verifikasi Hubin Tahap {selectedStageNum} ({hubinEligibleTargets.length})
+                </AppButton>
               )}
 
               {isSuperAdmin && stageStats.terlaksanaTargets.length > 0 && (
-                <button
-                  type="button"
+                <AppButton
+                  variant="amberSoft"
+                  icon={ShieldAlert}
+                  iconClassName="text-amber-600"
                   disabled={batchSaving}
                   onClick={() =>
                     onOpenConfirmModal({
@@ -382,13 +379,9 @@ export const RecapMatrixTableView: React.FC<RecapMatrixTableViewProps> = ({
                       },
                     })
                   }
-                  className="h-9 px-3.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
-                  <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                  <span>
-                    Bypass Kakomli → Hubin ({stageStats.terlaksanaTargets.length})
-                  </span>
-                </button>
+                  Bypass Kakomli → Hubin ({stageStats.terlaksanaTargets.length})
+                </AppButton>
               )}
             </div>
           </div>

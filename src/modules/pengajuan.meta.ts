@@ -9,6 +9,10 @@ export const PengajuanMetadata: ModuleMetadata<Pengajuan> = {
   icon: 'FileText',
   allowedRoles: ['Hubin', 'Pokja', 'Kakomli', 'Waka', 'Kepsek'],
   studentValidationMode: 'required_master',
+  features: {
+    kakomliScopeMatchMode: 'student_jurusan',
+    bulkActions: ['approve', 'print', 'export', 'delete'],
+  },
   statCards: [
     {
       title: 'Total Pengajuan Masuk',

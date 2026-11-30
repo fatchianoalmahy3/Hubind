@@ -10,6 +10,17 @@ export const SiswaMetadata: ModuleMetadata<Siswa> = {
   allowedRoles: ['Hubin', 'Pokja'],
   studentValidationMode: 'master_unique',
   canonicalizeJurusanCode: true,
+  features: {
+    relationSync: true,
+    autoSyncMasterKelas: true,
+    kakomliScopeMatchMode: 'student_jurusan',
+    auditSync: {
+      mode: 'siswa',
+      label: 'Cek Duplikat',
+      title: 'Cek Duplikat langsung dari data terbaru',
+    },
+    bulkActions: ['move_kelas', 'print', 'export', 'delete'],
+  },
   statCards: [
     {
       title: 'Total Master Siswa',

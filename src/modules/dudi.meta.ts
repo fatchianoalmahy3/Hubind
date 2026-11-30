@@ -8,6 +8,15 @@ export const DudiMetadata: ModuleMetadata<Dudi> = {
   tableName: 'Master_DUDI',
   icon: 'Building2',
   allowedRoles: ['Hubin', 'Pokja'],
+  features: {
+    relationSync: true,
+    auditSync: {
+      mode: 'dudi',
+      label: 'Cek Duplikat',
+      title: 'Cek Duplikat langsung dari data terbaru',
+    },
+    bulkActions: ['assign_teacher', 'export', 'delete'],
+  },
   statCards: [
     {
       title: 'Total DUDI Mitra',

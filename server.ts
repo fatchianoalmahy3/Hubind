@@ -1,6 +1,13 @@
+import dns from 'dns';
 import express, { type Request, type Response } from 'express';
 import http from 'http';
+import net from 'net';
 import path from 'path';
+
+dns.setDefaultResultOrder('ipv4first');
+if (typeof (net as any).setDefaultAutoSelectFamilyAttemptTimeout === 'function') {
+  (net as any).setDefaultAutoSelectFamilyAttemptTimeout(500);
+}
 import {
   __dirnameResolved,
   firebaseCfg,

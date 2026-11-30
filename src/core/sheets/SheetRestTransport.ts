@@ -738,6 +738,7 @@ export class SheetRestTransport {
     }
   ): Promise<{
     handledByServer: boolean;
+    serverError?: string;
     summary?: {
       updatedPlacements: number;
       updatedDudi: number;
@@ -752,7 +753,7 @@ export class SheetRestTransport {
     if (!bearerToken) return { handledByServer: false };
 
     try {
-      const { ok, data: json } = await safeFetchJson('/api/v1/relations/recalculate', {
+      const { ok, status, data: json } = await safeFetchJson('/api/v1/relations/recalculate', {
         method: 'POST',
         timeoutMs: 35_000,
         headers: {
@@ -789,8 +790,25 @@ export class SheetRestTransport {
         }
         return { handledByServer: true, summary: json.summary };
       }
+      if (status >= 500 || (status >= 400 && status !== 404)) {
+        return {
+          handledByServer: false,
+          serverError:
+            json?.message ||
+            json?.error ||
+            `Sinkronisasi relasi Cloud Server gagal (HTTP ${status}).`,
+        };
+      }
       return { handledByServer: false };
-    } catch {
+    } catch (err: any) {
+      if (!isBackendProxyUnavailableError(err)) {
+        return {
+          handledByServer: false,
+          serverError: isTimeoutError(err)
+            ? 'Sinkronisasi relasi ke Cloud Server melebihi batas waktu. Silakan coba lagi.'
+            : err?.message || 'Gagal menyinkronkan relasi ke Cloud Server.',
+        };
+      }
       return { handledByServer: false };
     }
   }

@@ -10,6 +10,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
+import { MODULE_MAP } from '../../core/moduleRegistry';
 import { Dudi, Guru, Jurusan, UserRole } from '../../core/types/schema';
 import {
   getTodayWibIsoDate,
@@ -41,16 +42,6 @@ export interface ModuleConfirmConfig {
   onConfirm: () => Promise<void>;
 }
 
-const RELATIONAL_MODULE_IDS = new Set([
-  'dudi',
-  'guru',
-  'siswa_pkl',
-  'jurusan',
-  'kelas',
-  'siswa',
-]);
-
-const GRADE_MODULE_IDS = new Set(['monitoring', 'sertifikat']);
 const SCORE_KEYS = [
   'nilaiK3lh',
   'nilaiSoftskill',
@@ -59,16 +50,19 @@ const SCORE_KEYS = [
 ] as const;
 
 export function moduleSupportsRelationSync(moduleId: string): boolean {
-  return RELATIONAL_MODULE_IDS.has(moduleId);
+  return Boolean(MODULE_MAP[moduleId]?.metadata?.features?.relationSync);
 }
 
 export function moduleSupportsMonitoringRecap(moduleId: string): boolean {
-  return moduleId === 'monitoring' || moduleId === 'jurusan';
+  return Boolean(MODULE_MAP[moduleId]?.metadata?.features?.monitoringRecap);
 }
 
 export function moduleSupportsBulkApprove(moduleId: string, userRole: UserRole): boolean {
+  const supportsApprove = Boolean(
+    MODULE_MAP[moduleId]?.metadata?.features?.bulkActions?.includes('approve')
+  );
   return (
-    moduleId === 'pengajuan' &&
+    supportsApprove &&
     (userRole === 'Kakomli' || userRole === 'Hubin' || userRole === 'Pokja' || userRole === 'SuperAdmin')
   );
 }
@@ -197,7 +191,8 @@ export function getCustomRowActionsForModule(
 
 export function normalizeGradePayloadForModule<T>(moduleId: string, values: T): any {
   const nextValues: any = { ...values };
-  if (!GRADE_MODULE_IDS.has(moduleId)) return nextValues;
+  const gradeSyncMode = MODULE_MAP[moduleId]?.metadata?.features?.gradeSyncMode;
+  if (!gradeSyncMode) return nextValues;
 
   const enteredScores = SCORE_KEYS.map((k) => nextValues[k])
     .filter((v) => v !== '' && v !== null && v !== undefined && !isNaN(Number(v)))
@@ -211,7 +206,7 @@ export function normalizeGradePayloadForModule<T>(moduleId: string, values: T): 
       enteredScores[3]
     );
     nextValues.nilaiRataRata = avg;
-    if (moduleId === 'monitoring') {
+    if (gradeSyncMode === 'monitoring') {
       nextValues.nilaiPklMuncul = true;
       nextValues.nilaiDudiTerkumpul = true;
     } else {
@@ -223,13 +218,13 @@ export function normalizeGradePayloadForModule<T>(moduleId: string, values: T): 
         (enteredScores.reduce((acc, s) => acc + s, 0) / enteredScores.length) * 10
       ) / 10;
     nextValues.nilaiRataRata = avg;
-    if (moduleId === 'monitoring') {
+    if (gradeSyncMode === 'monitoring') {
       nextValues.nilaiPklMuncul = true;
       nextValues.nilaiDudiTerkumpul = true;
     } else if (!nextValues.predikat || avg > 0) {
       nextValues.predikat = getPredikatFromScore(avg);
     }
-  } else if (moduleId === 'sertifikat') {
+  } else if (gradeSyncMode === 'sertifikat') {
     const rataRata = Number(nextValues.nilaiRataRata ?? 0) || 0;
     if (rataRata > 0) {
       const rounded = Math.round(rataRata * 10) / 10;
@@ -253,7 +248,7 @@ export function extractGradeSyncScores(nextValues: any) {
 }
 
 export function hasPositiveModuleGrades(moduleId: string, nextValues: any): boolean {
-  if (moduleId !== 'sertifikat') return false;
+  if (MODULE_MAP[moduleId]?.metadata?.features?.gradeSyncMode !== 'sertifikat') return false;
   return SCORE_KEYS.some((k) => Number(nextValues[k] || 0) > 0);
 }
 
@@ -262,7 +257,7 @@ export function hasChangedModuleGrades(
   prevRow: any,
   nextValues: any
 ): boolean {
-  if (moduleId !== 'sertifikat') return false;
+  if (MODULE_MAP[moduleId]?.metadata?.features?.gradeSyncMode !== 'sertifikat') return false;
   return SCORE_KEYS.some((k) => Number(nextValues[k] ?? 0) !== Number(prevRow?.[k] ?? 0));
 }
 
@@ -274,6 +269,7 @@ export function applyModulePreSubmitTransforms(
   nextValues: any;
   shouldSyncSertifikatGrades: boolean;
 } {
+  const features = MODULE_MAP[moduleId]?.metadata?.features;
   const nextValues = normalizeGradePayloadForModule(moduleId, values);
   const shouldSyncSertifikatGrades = prevRow
     ? hasChangedModuleGrades(moduleId, prevRow, nextValues)
@@ -286,7 +282,7 @@ export function applyModulePreSubmitTransforms(
     nextValues.statusRaport = 'Siap Cetak';
   }
 
-  if (moduleId === 'siswa_pkl' && prevRow) {
+  if (features?.handoverAuditLog && prevRow) {
     const oldGuru = String(prevRow.guruPendamping || '').trim();
     const newGuru = String(nextValues.guruPendamping || '').trim();
     if (oldGuru && newGuru && normalizeRelationText(oldGuru) !== normalizeRelationText(newGuru)) {

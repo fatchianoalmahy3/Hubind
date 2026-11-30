@@ -173,7 +173,7 @@ export async function fetchLiveSheetViaGas(
           headers: { Accept: 'application/json' },
           redirect: 'follow',
         },
-        { timeoutMs: GAS_FETCH_TIMEOUT_MS, retries: 2, baseDelayMs: 300 }
+        { timeoutMs: GAS_FETCH_TIMEOUT_MS, initialTimeoutMs: 8_500, retries: 2, retryOnTimeout: true, baseDelayMs: 300 }
       );
     } catch (err: any) {
       if (err instanceof PortalConfigError) throw err;

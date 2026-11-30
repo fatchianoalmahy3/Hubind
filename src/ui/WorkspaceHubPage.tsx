@@ -18,6 +18,7 @@ import { GoogleSheetClient } from '../core/GoogleSheetClient';
 import { ToastManager } from '../core/ToastManager';
 import { HUBIN_SHEETS_BLUEPRINT } from '../core/types/sheetBlueprint';
 import { AcademicYearRolloverModal } from './AcademicYearRolloverModal';
+import { AppButton, PageHeader, getAppButtonClass } from './shared';
 
 interface WorkspaceHubPageProps {
   onOpenGasModal: () => void;
@@ -68,60 +69,60 @@ export const WorkspaceHubPage: React.FC<WorkspaceHubPageProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Clean Editorial Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-            Pusat Berkas &amp; Konfigurasi Server
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Direktori berkas resmi Prakerin SMK PGRI 2 Ponorogo tersinkron ke Cloud Server
-          </p>
-        </div>
-
-        {/* Disciplined Action Controls (h-9 = 36px uniform) */}
-        <div className="flex items-center flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={onOpenGasModal}
-            className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Code2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            <span>Integrasi API Server</span>
-          </button>
-
-          {onOpenAutoGenerate && (
-            <button
-              type="button"
-              onClick={onOpenAutoGenerate}
-              className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+      <PageHeader
+        title="Pusat Berkas & Konfigurasi Server"
+        subtitle="Direktori berkas resmi Prakerin SMK PGRI 2 Ponorogo tersinkron ke Cloud Server"
+        actions={
+          <>
+            <AppButton
+              variant="secondary"
+              icon={Code2}
+              iconClassName="text-slate-500"
+              iconOnlyOnMobile
+              onClick={onOpenGasModal}
+              title="Integrasi API Server"
+              aria-label="Integrasi API Server"
             >
-              <Database className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span>Blueprint {HUBIN_SHEETS_BLUEPRINT.length} Tabel Server</span>
-            </button>
-          )}
+              Integrasi API Server
+            </AppButton>
 
-          <button
-            type="button"
-            onClick={() => setIsAddYearModalOpen(true)}
-            className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>Tahun Ajaran Baru</span>
-          </button>
+            {onOpenAutoGenerate && (
+              <AppButton
+                variant="secondary"
+                icon={Database}
+                iconClassName="text-emerald-600"
+                iconOnlyOnMobile
+                onClick={onOpenAutoGenerate}
+                title={`Blueprint ${HUBIN_SHEETS_BLUEPRINT.length} Tabel Server`}
+                aria-label={`Blueprint ${HUBIN_SHEETS_BLUEPRINT.length} Tabel Server`}
+              >
+                Blueprint {HUBIN_SHEETS_BLUEPRINT.length} Tabel Server
+              </AppButton>
+            )}
 
-          {onOpenWizard && (
-            <button
-              type="button"
-              onClick={onOpenWizard}
-              className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            <AppButton
+              variant="secondary"
+              icon={Plus}
+              iconOnlyOnMobile
+              onClick={() => setIsAddYearModalOpen(true)}
+              title="Tambah Tahun Ajaran Baru"
+              aria-label="Tahun Ajaran Baru"
             >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>Konfigurasi Server</span>
-            </button>
-          )}
-        </div>
-      </div>
+              Tahun Ajaran Baru
+            </AppButton>
+
+            {onOpenWizard && (
+              <AppButton
+                variant="primary"
+                icon={Sparkles}
+                onClick={onOpenWizard}
+              >
+                Konfigurasi Server
+              </AppButton>
+            )}
+          </>
+        }
+      />
 
       {/* Active Year & Single Source of Truth Summary Bar */}
       <div className="p-4 bg-white border border-slate-200 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
@@ -173,13 +174,9 @@ export const WorkspaceHubPage: React.FC<WorkspaceHubPageProps> = ({
               ))}
             </select>
           ) : (
-            <button
-              type="button"
-              onClick={onOpenSheetConfig}
-              className="h-9 px-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
-            >
+            <AppButton variant="primary" onClick={onOpenSheetConfig}>
               Konfigurasi Server
-            </button>
+            </AppButton>
           )}
         </div>
       </div>
@@ -209,21 +206,13 @@ export const WorkspaceHubPage: React.FC<WorkspaceHubPageProps> = ({
             </div>
             <div className="flex items-center justify-center gap-2 pt-1">
               {onOpenWizard && (
-                <button
-                  type="button"
-                  onClick={onOpenWizard}
-                  className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-                >
+                <AppButton variant="primary" onClick={onOpenWizard}>
                   Wizard Konfigurasi Server
-                </button>
+                </AppButton>
               )}
-              <button
-                type="button"
-                onClick={onOpenSheetConfig}
-                className="h-9 px-4 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
-              >
+              <AppButton variant="secondary" onClick={onOpenSheetConfig}>
                 Konfigurasi ID Server
-              </button>
+              </AppButton>
             </div>
           </div>
         ) : (
@@ -275,46 +264,38 @@ export const WorkspaceHubPage: React.FC<WorkspaceHubPageProps> = ({
                             href={sheetUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
+                            className={getAppButtonClass({ variant: 'secondary' })}
                           >
                             <Database className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                             <span>Buka Database</span>
                             <ExternalLink className="w-3 h-3 text-slate-400" />
                           </a>
 
-                          <button
-                            type="button"
+                          <AppButton
+                            variant="secondary"
+                            icon={copiedId === ay.year ? Check : Copy}
+                            iconClassName={copiedId === ay.year ? 'text-emerald-600' : ''}
+                            iconOnly
                             onClick={() => copyToClipboard(sheetUrl, ay.year)}
-                            className="w-9 h-9 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 inline-flex items-center justify-center transition-colors cursor-pointer"
                             title="Salin tautan database server"
                             aria-label="Salin tautan database server"
-                          >
-                            {copiedId === ay.year ? (
-                              <Check className="w-4 h-4 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-4 h-4" />
-                            )}
-                          </button>
+                          />
                         </>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={onOpenSheetConfig}
-                          className="h-9 px-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold cursor-pointer"
-                        >
+                        <AppButton variant="amberSoft" onClick={onOpenSheetConfig}>
                           Konfigurasi Server
-                        </button>
+                        </AppButton>
                       )}
                     </div>
 
                     {!isCurrent && (
-                      <button
-                        type="button"
+                      <AppButton
+                        variant="secondary"
+                        className="bg-slate-50 hover:bg-slate-100"
                         onClick={() => handleSwitchYear(ay.year)}
-                        className="h-9 px-3 rounded-lg text-xs font-semibold border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
                       >
                         Aktifkan Tahun Ini
-                      </button>
+                      </AppButton>
                     )}
                   </div>
                 </div>
@@ -350,35 +331,31 @@ export const WorkspaceHubPage: React.FC<WorkspaceHubPageProps> = ({
                   href={activeFormUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
+                  className={getAppButtonClass({ variant: 'secondary' })}
                 >
                   <Sparkles className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                   <span>Buka Google Form</span>
                   <ExternalLink className="w-3 h-3 text-slate-400" />
                 </a>
 
-                <button
-                  type="button"
+                <AppButton
+                  variant="secondary"
+                  icon={copiedId === 'form_siswa' ? Check : Copy}
+                  iconClassName={copiedId === 'form_siswa' ? 'text-emerald-600' : ''}
+                  iconOnly
                   onClick={() => copyToClipboard(activeFormUrl, 'form_siswa')}
-                  className="w-9 h-9 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 inline-flex items-center justify-center transition-colors cursor-pointer"
                   title="Salin Link Form"
                   aria-label="Salin Link Form"
-                >
-                  {copiedId === 'form_siswa' ? (
-                    <Check className="w-4 h-4 text-emerald-600" />
-                  ) : (
-                    <Copy className="w-4 h-4" />
-                  )}
-                </button>
+                />
               </>
             ) : (
-              <button
-                type="button"
+              <AppButton
+                variant="secondary"
+                className="bg-slate-50 hover:bg-slate-100"
                 onClick={() => setIsAddYearModalOpen(true)}
-                className="h-9 px-3.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
               >
                 Atur Tautan Google Form
-              </button>
+              </AppButton>
             )}
           </div>
         </div>
@@ -407,35 +384,31 @@ export const WorkspaceHubPage: React.FC<WorkspaceHubPageProps> = ({
                   href={config.driveFolderUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
+                  className={getAppButtonClass({ variant: 'secondary' })}
                 >
                   <FolderSync className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                   <span>Buka Google Drive</span>
                   <ExternalLink className="w-3 h-3 text-slate-400" />
                 </a>
 
-                <button
-                  type="button"
+                <AppButton
+                  variant="secondary"
+                  icon={copiedId === 'drive_folder' ? Check : Copy}
+                  iconClassName={copiedId === 'drive_folder' ? 'text-emerald-600' : ''}
+                  iconOnly
                   onClick={() => copyToClipboard(config.driveFolderUrl, 'drive_folder')}
-                  className="w-9 h-9 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 inline-flex items-center justify-center transition-colors cursor-pointer"
                   title="Salin Link Folder Drive"
                   aria-label="Salin Link Folder Drive"
-                >
-                  {copiedId === 'drive_folder' ? (
-                    <Check className="w-4 h-4 text-emerald-600" />
-                  ) : (
-                    <Copy className="w-4 h-4" />
-                  )}
-                </button>
+                />
               </>
             ) : (
-              <button
-                type="button"
+              <AppButton
+                variant="secondary"
+                className="bg-slate-50 hover:bg-slate-100"
                 onClick={onOpenSheetConfig}
-                className="h-9 px-3.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
               >
                 Pasang Link Folder Drive
-              </button>
+              </AppButton>
             )}
           </div>
         </div>
@@ -449,14 +422,15 @@ export const WorkspaceHubPage: React.FC<WorkspaceHubPageProps> = ({
             <span>02. Template Resmi Google Docs (Mail Merge to PDF)</span>
           </h2>
           {onOpenTemplateManager && (
-            <button
-              type="button"
+            <AppButton
+              variant="secondary"
+              icon={FileText}
+              iconClassName="text-slate-500"
+              className="self-start sm:self-auto"
               onClick={onOpenTemplateManager}
-              className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap"
             >
-              <FileText className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-              <span>Atur / Ganti ID Template</span>
-            </button>
+              Atur / Ganti ID Template
+            </AppButton>
           )}
         </div>
 

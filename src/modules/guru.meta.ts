@@ -8,6 +8,10 @@ export const GuruMetadata: ModuleMetadata<Guru> = {
   tableName: 'Master_Guru_Pendamping',
   icon: 'UserCheck',
   allowedRoles: ['Hubin', 'Pokja'],
+  features: {
+    relationSync: true,
+    bulkActions: ['export', 'delete'],
+  },
   statCards: [
     {
       title: 'Total Guru Terdaftar',

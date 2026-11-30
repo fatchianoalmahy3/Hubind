@@ -10,6 +10,13 @@ export const MonitoringMetadata: ModuleMetadata<Monitoring> = {
   icon: 'Compass',
   allowedRoles: ['Hubin', 'Pokja', 'Kakomli', 'Waka', 'Kepsek', 'GuruPendamping'],
   studentValidationMode: 'optional_master',
+  features: {
+    monitoringRecap: true,
+    stageControl: true,
+    gradeSyncMode: 'monitoring',
+    kakomliScopeMatchMode: 'student_jurusan',
+    bulkActions: ['print', 'export', 'delete'],
+  },
   statCards: [
     {
       title: 'Total Kunjungan Terdata',

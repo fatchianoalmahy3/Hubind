@@ -178,7 +178,8 @@ export function registerRestApiRoutes(app: Express): void {
               nextCode: typeof rawHint.nextCode === 'string' ? rawHint.nextCode : undefined,
             }
           : undefined;
-      const summary = await recalculateAllRelations(scope, forceRefresh, mutationHint);
+      const applyFormulas = Boolean(req.body?.applyFormulas);
+      const summary = await recalculateAllRelations(scope, forceRefresh, mutationHint, { applyFormulas });
       return res.json({ success: true, summary });
     } catch (err: any) {
       handlePortalError(res, err);

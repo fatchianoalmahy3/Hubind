@@ -12,6 +12,10 @@ export const PerizinanMetadata: ModuleMetadata<PerizinanPKL> = {
   allowedRoles: ['Hubin', 'Pokja', 'Waka', 'Kepsek'],
   studentValidationMode: 'required_master',
   syncPerizinanDateRange: true,
+  features: {
+    kakomliScopeMatchMode: 'student_jurusan',
+    bulkActions: ['print', 'export', 'delete'],
+  },
   statCards: [
     {
       title: 'Total Catatan Izin',
