@@ -384,7 +384,7 @@ export function useMonitoringSubmissionHandlers(params: UseMonitoringSubmissionH
       return;
     }
 
-    const requireStudentSignature = stageControl.requireStudentSignature === false;
+    const requireStudentSignature = stageControl.requireStudentSignature === true;
     if (requireStudentSignature) {
       const missingTtdStudent = selectedStudentsWithKey.find(
         ({ key }) => !deliveryTtdByKey[key] || !deliveryTtdByKey[key].startsWith('svgpath:')
@@ -633,7 +633,7 @@ export function useMonitoringSubmissionHandlers(params: UseMonitoringSubmissionH
     }
 
     const stageLabel = getStageValueByNumber(activeStageNum);
-    const requireStudentSignature = stageControl.requireStudentSignature === false;
+    const requireStudentSignature = stageControl.requireStudentSignature === true;
 
     const getMissingLabels = (stu: any, stuKey: string): string[] => {
       const stuDraft: StudentStageDraft =
